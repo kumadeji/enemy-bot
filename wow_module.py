@@ -327,7 +327,11 @@ class WorldOfWarcraftModule:
                 channel = await self.bot.fetch_channel(WOW_APPLICATIONS_CHANNEL_ID)
             message = await channel.send(
                 view=ApplicationMessageView(self, app_id),
-                allowed_mentions=discord.AllowedMentions.none(),
+                # Разрешаем пинг только роли WoW офицер; остальные упоминания
+                # в тексте заявки по-прежнему экранируются.
+                allowed_mentions=discord.AllowedMentions(
+                    roles=[discord.Object(id=WOW_OFFICER_ROLE_ID)]
+                ),
             )
         except Exception as exc:
             LOGGER.exception("Не удалось отправить заявку WoW в админский канал")
@@ -710,7 +714,7 @@ class WorldOfWarcraftModule:
                 if role:
                     await self._send_dm(
                         member,
-                        f"ℹ️ У вас есть роль **{role.name}** в направлении World of Warcraft ENEMY.",
+                        f"✅ У вас есть роль **{role.name}** в направлении World of Warcraft ENEMY.",
                     )
 
     async def on_member_update(self, before: discord.Member, after: discord.Member) -> None:
@@ -749,7 +753,7 @@ class WorldOfWarcraftModule:
             if role:
                 await self._send_dm(
                     after,
-                    f"ℹ️ Вам выдана роль **{role.name}** в направлении World of Warcraft ENEMY.",
+                    f"✅ Вам выдана роль **{role.name}** в направлении World of Warcraft ENEMY.",
                 )
 
         if WOW_GUILD_ROLE_ID in added_wow_roles:
@@ -850,9 +854,13 @@ class ApplicationMessageView(discord.ui.LayoutView):
         self.app_id = app_id
         app = module.state.get("applications", {}).get(app_id, {})
         status = app.get("status", "pending")
-        children: list[Any] = [
-            discord.ui.TextDisplay(module.render_application_text(app_id)),
-        ]
+        children: list[Any] = []
+        if status == "pending":
+            # Упоминание находится внутри Components V2 (TextDisplay):
+            # обычный content вместе с LayoutView отправлять нельзя.
+            children.append(discord.ui.TextDisplay(f"<@&{WOW_OFFICER_ROLE_ID}>"))
+
+        children.append(discord.ui.TextDisplay(module.render_application_text(app_id)))
 
         if status == "pending":
             children.append(discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small))
