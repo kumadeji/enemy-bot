@@ -364,16 +364,16 @@ class WorldOfWarcraftModule:
             "excluded": "🚫 **Статус:** игрок исключён из гильдии",
         }
         lines = [
-            "## 🧌 Заявка в гильдию ENEMY",
-            f"**Кандидат:** <@{user_id}> · `{user_id}`",
-            f"**Профиль Discord:** [открыть профиль](https://discord.com/users/{user_id})",
+            "## Заявка в гильдию ENEMY",
+            f"**Кандидат:** <@{user_id}> · `{user_id}` · [Постоянная ссылка на профиль](https://discord.com/users/{user_id})",
             f"**Дата подачи:** <t:{timestamp}:F>" if timestamp else "**Дата подачи:** неизвестно",
+            "",
             status_lines.get(status, "**Статус:** неизвестен"),
             "",
-            f"**1. Ник в игре**\n{self._escape_field(app.get('game_nickname', '—'))}",
-            f"**2. Класс и специализация**\n{self._escape_field(app.get('class_spec', '—'))}",
-            f"**3. Профессии**\n{self._escape_field(app.get('professions', '—'))}",
-            f"**4. Опыт в WoW**\n{self._escape_field(app.get('experience', '—'))}",
+            f"**1. Ник в игре**{self._escape_field(app.get('game_nickname', '—'))}",
+            f"**2. Класс и специализация**{self._escape_field(app.get('class_spec', '—'))}",
+            f"**3. Профессии**{self._escape_field(app.get('professions', '—'))}",
+            f"**4. Опыт в WoW**{self._escape_field(app.get('experience', '—'))}",
         ]
         return "\n".join(lines)
 
