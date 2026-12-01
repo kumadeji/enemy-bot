@@ -1342,6 +1342,7 @@ client = discord.Client(
     allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=True, replied_user=False)
 )
 
+
 # ============== ОТДЕЛЬНЫЙ МОДУЛЬ WORLD OF WARCRAFT ==============
 # Обработчики WoW вызываются из существующих on_member_join/on_member_update
 # ниже. Это совместимо с реализациями discord.Client без add_listener().
