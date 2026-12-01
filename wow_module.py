@@ -206,7 +206,6 @@ class WorldOfWarcraftModule:
             self.state["recruitment_message_id"] = message.id
             self._save_state_sync()
 
-    @staticmethod
     async def sync_existing_members(self) -> None:
         for guild in self.bot.guilds:
             for member in guild.members:

@@ -1343,13 +1343,11 @@ client = discord.Client(
 )
 
 # ============== ОТДЕЛЬНЫЙ МОДУЛЬ WORLD OF WARCRAFT ==============
-# Весь функционал WoW находится в wow_module.py; основные события бота
-# не переопределяются — модуль подключается через add_listener().
+# Обработчики WoW вызываются из существующих on_member_join/on_member_update
+# ниже. Это совместимо с реализациями discord.Client без add_listener().
 from wow_module import WorldOfWarcraftModule, WOW_ACCESS_ROLE_ID
 
 wow_module = WorldOfWarcraftModule(client, BASE_DIR)
-client.add_listener(wow_module.on_member_join, "on_member_join")
-client.add_listener(wow_module.on_member_update, "on_member_update")
 
 scheduler = AsyncIOScheduler(timezone=MSK, job_defaults={
     'coalesce': True,           # если задача пропустила несколько срабатываний подряд — выполнить только последнее
@@ -4082,6 +4080,16 @@ async def process_self_assign_selection(interaction: discord.Interaction, select
         )
         await interaction.followup.send(denial_text, ephemeral=True)
         return
+
+    # Отклонённые/исключённые игроки не могут повторно выбрать роль WoW.
+    # Если роль уже оказалась у пользователя из-за автоназначения, ниже она
+    # также попадёт в список to_remove после удаления из selected_ids.
+    blocked_wow_attempt = (
+        WOW_ACCESS_ROLE_ID in selected_ids
+        and wow_module.is_user_blocked(member.id)
+    )
+    if blocked_wow_attempt:
+        selected_ids.discard(WOW_ACCESS_ROLE_ID)
 
     # Роль 'Клан ArmA' автоматически есть у действующих бойцов 'Запаса' и
     # 'Личного состава'. Ограничение гостевой роли сохраняем без изменений.
@@ -11543,6 +11551,10 @@ async def on_member_join(member: discord.Member):
         await relink_discord_id_on_join(member)
     except Exception as e:
         print(f"⚠️ Ошибка relink_discord_id_on_join для {member}: {e}")
+    try:
+        await wow_module.on_member_join(member)
+    except Exception as e:
+        print(f"⚠️ Ошибка WoW on_member_join для {member}: {e}")
 
 @client.event
 async def on_member_remove(member: discord.Member):
@@ -11585,6 +11597,10 @@ async def on_member_update(before: discord.Member, after: discord.Member):
             await refresh_all_active_event_embeds()
         except Exception as e:
             print(f"⚠️ Не удалось обновить мероприятия после изменения проектной роли {after.display_name}: {e}")
+    try:
+        await wow_module.on_member_update(before, after)
+    except Exception as e:
+        print(f"⚠️ Ошибка WoW on_member_update для {after}: {e}")
 
 
 async def _delayed_cleanup_temp_room(channel_id: int):
