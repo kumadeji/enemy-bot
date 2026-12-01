@@ -365,7 +365,7 @@ class WorldOfWarcraftModule:
         }
         lines = [
             "## Заявка в гильдию ENEMY",
-            f"**Кандидат:** <@{user_id}> · `{user_id}` · [Постоянная ссылка на профиль](https://discord.com/users/{user_id})",
+            f"**Профиль:** <@{user_id}> · `{user_id}` · [Постоянная ссылка](https://discord.com/users/{user_id})",
             f"**Дата подачи:** <t:{timestamp}:F>" if timestamp else "**Дата подачи:** неизвестно",
             "",
             status_lines.get(status, "**Статус:** неизвестен"),
