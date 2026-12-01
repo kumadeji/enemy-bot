@@ -525,22 +525,22 @@ class WorldOfWarcraftModule:
                     nickname_ok = await self._restore_member_nickname(target, app)
                 dm_text = (
                     "🚫 **Вы исключены из гильдии ENEMY (World of Warcraft).**\n\n"
-                    "Все связанные с WoW роли сняты. Повторно выбрать роль World of Warcraft и подать заявку больше нельзя."
+                    "Роли WoW гильдии, рейдера и офицера сняты. Роль World of Warcraft сохранена, но повторно подать заявку больше нельзя."
                 )
             else:
                 dm_text = (
                     "❌ **Ваша заявка в гильдию ENEMY (World of Warcraft) отклонена.**\n\n"
-                    "Роли направления WoW сняты. Повторно выбрать роль World of Warcraft и отправить заявку больше нельзя."
+                    "Роли WoW гильдии, рейдера и офицера сняты. Роль World of Warcraft сохранена, но повторно подать заявку больше нельзя."
                 )
             if target is not None:
                 await self._send_dm(target, dm_text)
             await self._refresh_application_message(interaction, app_id)
             if target is None:
-                details = "Пользователь отсутствует на сервере; запрет повторного выбора роли сохранён."
+                details = "Пользователь отсутствует на сервере; запрет повторной подачи заявки сохранён."
             elif roles_ok:
-                details = "Все роли WoW сняты."
+                details = "Роли WoW гильдии, рейдера и офицера сняты; роль World of Warcraft сохранена."
             else:
-                details = "Не все роли удалось снять — проверьте иерархию ролей и права бота."
+                details = "Не все дополнительные роли WoW удалось снять — проверьте иерархию ролей и права бота."
             if not nickname_ok:
                 details += " Не удалось восстановить прежний никнейм Discord."
             await interaction.followup.send(
@@ -580,7 +580,10 @@ class WorldOfWarcraftModule:
     # ------------------------------ РОЛИ И НИКНЕЙМ ------------------------------
 
     async def _remove_all_wow_roles(self, member: discord.Member, reason: str) -> bool:
-        roles = [role for role in member.roles if role.id in WOW_ROLE_IDS]
+        roles = [
+            role for role in member.roles
+            if role.id in WOW_ROLE_IDS and role.id != WOW_ACCESS_ROLE_ID
+        ]
         if not roles:
             return True
         try:
@@ -594,7 +597,10 @@ class WorldOfWarcraftModule:
         game_nickname = str(app.get("game_nickname", "")).strip()
         if not game_nickname:
             return False
-        tag = "[En-Y]" if any(role.id == WOW_RAIDER_ROLE_ID for role in member.roles) else "[En-Yr]"
+        tag = "[En-Y]" if any(
+            role.id in {WOW_RAIDER_ROLE_ID, WOW_OFFICER_ROLE_ID}
+            for role in member.roles
+        ) else "[En-Yr]"
         # В Discord ограничение ника — 32 символа вместе с клантегом.
         desired = f"{tag}{game_nickname}"[:32]
         if member.nick == desired:
@@ -624,7 +630,10 @@ class WorldOfWarcraftModule:
             if base_nick.startswith(prefix):
                 base_nick = base_nick[len(prefix):]
                 break
-        tag = "[En-Y]" if any(role.id == WOW_RAIDER_ROLE_ID for role in member.roles) else "[En-Yr]"
+        tag = "[En-Y]" if any(
+            role.id in {WOW_RAIDER_ROLE_ID, WOW_OFFICER_ROLE_ID}
+            for role in member.roles
+        ) else "[En-Yr]"
         desired = f"{tag}{base_nick}"[:32]
         if member.nick == desired:
             return

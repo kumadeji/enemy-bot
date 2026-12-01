@@ -4105,6 +4105,9 @@ async def process_self_assign_selection(interaction: discord.Interaction, select
 
     to_add, to_remove = [], []
     for role_id, name in role_choices:
+        # Не снимаем роль World of Warcraft у отклонённых/исключённых игроков.
+        if role_id == WOW_ACCESS_ROLE_ID and blocked_wow_attempt:
+            continue
         role = guild.get_role(role_id)
         if not role:
             continue
@@ -4178,7 +4181,7 @@ class ServerIntroLayoutView(discord.ui.LayoutView):
             discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.large),
             discord.ui.TextDisplay(SERVER_DIRECTIONS_TEXT),
             discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small),
-            discord.ui.TextDisplay("### Открытые направления:\n* **World of Warcraft (действующее)**\n* **DayZ (недействующее)**\n* **Squad (недействующее)**\n* **Серия The Elder Scrolls (недействующее)**"),
+            discord.ui.TextDisplay("### Открытые направления:\n* **World of Warcraft** (действующее)\n* **DayZ** (недействующее)\n* **Squad** (недействующее)\n* **The Elder Scrolls** (недействующее)"),
             discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small),
             discord.ui.TextDisplay("### Закрытые направления:\n* **ArmA Reforger** (действующее)"),
             # Блок ролей: разделитель -> подзаголовок -> меню выбора
