@@ -381,10 +381,10 @@ class WorldOfWarcraftModule:
             "",
             status_lines.get(status, "**Статус:** неизвестен"),
             "",
-            f"**1. Ник в игре**{self._escape_field(app.get('game_nickname', '—'))}",
-            f"**2. Класс и специализация**{self._escape_field(app.get('class_spec', '—'))}",
-            f"**3. Профессии**{self._escape_field(app.get('professions', '—'))}",
-            f"**4. Опыт в WoW**{self._escape_field(app.get('experience', '—'))}",
+            f"**1. Ник в игре: **{self._escape_field(app.get('game_nickname', '—'))}",
+            f"**2. Класс и специализация: **{self._escape_field(app.get('class_spec', '—'))}",
+            f"**3. Профессии: **{self._escape_field(app.get('professions', '—'))}",
+            f"**4. Опыт в WoW: **{self._escape_field(app.get('experience', '—'))}",
         ]
         return "\n".join(lines)
 
