@@ -1342,6 +1342,15 @@ client = discord.Client(
     allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=True, replied_user=False)
 )
 
+# ============== ОТДЕЛЬНЫЙ МОДУЛЬ WORLD OF WARCRAFT ==============
+# Весь функционал WoW находится в wow_module.py; основные события бота
+# не переопределяются — модуль подключается через add_listener().
+from wow_module import WorldOfWarcraftModule, WOW_ACCESS_ROLE_ID
+
+wow_module = WorldOfWarcraftModule(client, BASE_DIR)
+client.add_listener(wow_module.on_member_join, "on_member_join")
+client.add_listener(wow_module.on_member_update, "on_member_update")
+
 scheduler = AsyncIOScheduler(timezone=MSK, job_defaults={
     'coalesce': True,           # если задача пропустила несколько срабатываний подряд — выполнить только последнее
     'max_instances': 1,         # запрет на параллельное выполнение двух экземпляров одной и той же задачи
@@ -4014,11 +4023,11 @@ async def get_logging_thread_id():
 SELF_ASSIGN_CHANNEL_ID = 1447222045539827876
 
 SELF_ASSIGN_ROLES = [
+    (1557399397753557033, "World of Warcraft"),
     (1250828979284213812, "Гость ArmA"),
     (908462339089641522, "DayZ"),
     (908461959794532404, "Squad"),
     (1118883618375348316, "The Elder Scrolls"),
-    (1557399397753557033, "World of Warcraft"),
 ]
 
 SERVER_INTRO_IMAGE_FILENAME = "enemy-rounded.png"   # лежит в IMAGES_DIR (папка images рядом с bot.py)
@@ -4118,6 +4127,11 @@ async def process_self_assign_selection(interaction: discord.Interaction, select
         message_lines.append(es("⚠️ Роль 'Гость ArmA' вам не нужна и не может быть выдана: вы уже состоите "
                                  "в клане (состав 'Запас' или выше). Она предназначена только для тех, кто "
                                  "ещё не входит в клан."))
+    if blocked_wow_attempt:
+        message_lines.append(
+            "⛔ Вы не можете повторно выбрать роль World of Warcraft: "
+            "ранее ваша заявка была отклонена или вы были исключены из гильдии."
+        )
     await interaction.followup.send("\n".join(message_lines), ephemeral=True)
 
 
@@ -4155,9 +4169,9 @@ class ServerIntroLayoutView(discord.ui.LayoutView):
             discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.large),
             discord.ui.TextDisplay(SERVER_DIRECTIONS_TEXT),
             discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small),
-            discord.ui.TextDisplay("### Открытые направления:\n* **DayZ**\n* **Squad**\n* **Серия The Elder Scrolls**\n* **World of Warcraft**"),
+            discord.ui.TextDisplay("### Открытые направления:\n* **World of Warcraft (действующее)**\n* **DayZ (недействующее)**\n* **Squad (недействующее)**\n* **Серия The Elder Scrolls (недействующее)**"),
             discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small),
-            discord.ui.TextDisplay("### Закрытые направления:\n* **Серия ArmA**. Действующая игра направления - **ArmA Reforger**"),
+            discord.ui.TextDisplay("### Закрытые направления:\n* **ArmA Reforger** (действующее)"),
             # Блок ролей: разделитель -> подзаголовок -> меню выбора
             discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small),
             discord.ui.TextDisplay("### Роли"),
@@ -11623,6 +11637,11 @@ async def on_ready():
     print(f'Бот запущен как {client.user} (PID {os.getpid()})')
 
     if _bot_fully_initialized:
+        if not wow_module._initialized:
+            try:
+                await wow_module.initialize()
+            except Exception as e:
+                print(f"⚠️ Повторная инициализация модуля World of Warcraft не удалась: {e}")
         for guild in client.guilds:
             # При реальном реконнекте (не RESUME, а полный RE-IDENTIFY)
             # discord.py может сбросить и заново догружать кэш участников
@@ -11736,6 +11755,11 @@ async def on_ready():
     client.add_view(OfficeMenuView())
     client.add_view(IgnoringCommandButtonView())
     register_persistent_event_views()
+
+    try:
+        await wow_module.initialize()
+    except Exception as e:
+        print(f"⚠️ Не удалось инициализировать модуль World of Warcraft: {e}")
 
     await setup_firestore_watchers()
 
