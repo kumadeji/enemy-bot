@@ -37,8 +37,13 @@ WOW_ROLE_IDS = {
     WOW_OFFICER_ROLE_ID,
 }
 
+# Базовая роль World of Warcraft — доступ к направлению, а не членство в гильдии.
+# Даже после отклонения заявки или исключения игрок сохраняет её и может получить её снова.
+# Ограничение повторного доступа распространяется только на роли гильдии/рейдера/офицера.
+WOW_MEMBER_ROLE_IDS = WOW_ROLE_IDS - {WOW_ACCESS_ROLE_ID}
+
 WOW_RECRUITMENT_TEXT = (
-    "## 🧌 Гильдия ENEMY — набор открыт!\n"
+    "## 🧌  Гильдия ENEMY — набор открыт!\n"
     "Ищем игроков, готовых вместе покорять Азерот и развивать наше сообщество.\n\n"
     "**Наши планы и интересы:**\n"
     "* освоение актуального игрового контента;\n"
@@ -214,10 +219,12 @@ class WorldOfWarcraftModule:
                 member_wow_roles = {role.id for role in member.roles} & WOW_ROLE_IDS
                 if not member_wow_roles:
                     continue
-                if self.is_user_blocked(member.id):
+                # Блокировка касается только членских ролей. Базовая роль
+                # World of Warcraft никогда не снимается и не блокируется.
+                if self.is_user_blocked(member.id) and member_wow_roles & WOW_MEMBER_ROLE_IDS:
                     await self._remove_all_wow_roles(
                         member,
-                        "Синхронизация WoW: запрет повторного доступа после отклонения/исключения",
+                        "Синхронизация WoW: запрет членских ролей после отклонения/исключения",
                     )
                     continue
                 if WOW_GUILD_ROLE_ID in member_wow_roles:
@@ -239,7 +246,7 @@ class WorldOfWarcraftModule:
         member = interaction.user
         if self.is_user_blocked(member.id):
             await interaction.response.send_message(
-                "⛔ Вы больше не можете подавать заявку в направление World of Warcraft.",
+                "⛔ Вы больше не можете подавать заявку в гильдию ENEMY в World of Warcraft.",
                 ephemeral=True,
             )
             return
@@ -374,10 +381,10 @@ class WorldOfWarcraftModule:
             "",
             status_lines.get(status, "**Статус:** неизвестен"),
             "",
-            f"**1. Ник в игре: **{self._escape_field(app.get('game_nickname', '—'))}",
-            f"**2. Класс и специализация: **{self._escape_field(app.get('class_spec', '—'))}",
-            f"**3. Профессии: **{self._escape_field(app.get('professions', '—'))}",
-            f"**4. Опыт в WoW: **{self._escape_field(app.get('experience', '—'))}",
+            f"**1. Ник в игре**{self._escape_field(app.get('game_nickname', '—'))}",
+            f"**2. Класс и специализация**{self._escape_field(app.get('class_spec', '—'))}",
+            f"**3. Профессии**{self._escape_field(app.get('professions', '—'))}",
+            f"**4. Опыт в WoW**{self._escape_field(app.get('experience', '—'))}",
         ]
         return "\n".join(lines)
 
@@ -528,13 +535,13 @@ class WorldOfWarcraftModule:
                 if target is not None:
                     nickname_ok = await self._restore_member_nickname(target, app)
                 dm_text = (
-                    "🚫 **Вы исключены из гильдии ENEMY (World of Warcraft).**\n\n"
-                    "Роли WoW гильдии, рейдера и офицера сняты. Роль World of Warcraft сохранена, но повторно подать заявку больше нельзя."
+                    "🚫 **Вы исключены из гильдии ENEMY в World of Warcraft.**\n\n"
+                    "Роли WoW гильдии, рейдера и офицера более недоступны. Роль World of Warcraft сохранена, но повторно подать заявку больше нельзя."
                 )
             else:
                 dm_text = (
-                    "❌ **Ваша заявка в гильдию ENEMY (World of Warcraft) отклонена.**\n\n"
-                    "Роли WoW гильдии, рейдера и офицера сняты. Роль World of Warcraft сохранена, но повторно подать заявку больше нельзя."
+                    "❌ **Ваша заявка в гильдию ENEMY в World of Warcraft отклонена.**\n\n"
+                    "Роли WoW гильдии, рейдера и офицера более недоступны. Роль World of Warcraft сохранена, но повторно подать заявку больше нельзя."
                 )
             if target is not None:
                 await self._send_dm(target, dm_text)
@@ -584,10 +591,9 @@ class WorldOfWarcraftModule:
     # ------------------------------ РОЛИ И НИКНЕЙМ ------------------------------
 
     async def _remove_all_wow_roles(self, member: discord.Member, reason: str) -> bool:
-        roles = [
-            role for role in member.roles
-            if role.id in WOW_ROLE_IDS and role.id != WOW_ACCESS_ROLE_ID
-        ]
+        # Важно: снимаются только роли членства. Базовая роль World of Warcraft
+        # не входит в WOW_MEMBER_ROLE_IDS и не может быть снята этой функцией.
+        roles = [role for role in member.roles if role.id in WOW_MEMBER_ROLE_IDS]
         if not roles:
             return True
         try:
@@ -680,7 +686,7 @@ class WorldOfWarcraftModule:
     def _welcome_text(self, member: discord.Member) -> str:
         link = f"https://discord.com/channels/{member.guild.id}/{WOW_RECRUITMENT_CHANNEL_ID}"
         return (
-            "🧌 **Добро пожаловать в направление World of Warcraft ENEMY!**\n\n"
+            "🧌 **Добро пожаловать в гильдию ENEMY в World of Warcraft!**\n\n"
             "Рады, что вы присоединились к нашему игровому сообществу. Чтобы вступить в гильдию, "
             f"подайте заявку в [канале набора WoW]({link}) — нажмите кнопку «Подать заявку» и заполните форму.\n\n"
             "До встречи в Азероте!"
@@ -689,20 +695,28 @@ class WorldOfWarcraftModule:
     async def on_member_join(self, member: discord.Member) -> None:
         if member.bot:
             return
-        if self.is_user_blocked(member.id) and any(role.id in WOW_ROLE_IDS for role in member.roles):
-            await self._remove_all_wow_roles(member, "Запрет повторного доступа после отклонения/исключения WoW")
-            await self._send_dm(
-                member,
-                "⛔ Для вашего аккаунта закрыт доступ к направлению World of Warcraft ENEMY. "
-                "Роли WoW не могут быть выданы повторно.",
-            )
-            return
         role_ids = {role.id for role in member.roles}
+        if self.is_user_blocked(member.id):
+            # Не снимаем и не запрещаем базовую роль World of Warcraft.
+            # После отклонения/исключения запрещены только роли гильдии, рейдера и офицера.
+            if role_ids & WOW_MEMBER_ROLE_IDS:
+                await self._remove_all_wow_roles(
+                    member,
+                    "Запрет членских WoW-ролей после отклонения/исключения",
+                )
+            if WOW_ACCESS_ROLE_ID in role_ids:
+                await self._send_dm(
+                    member,
+                    "ℹ️ Базовая роль **World of Warcraft** сохранена. Её можно получать и дальше. "
+                    "Однако повторная заявка, а также роли **WoW гильдия**, **WoW рейдер** и "
+                    "**WoW офицер** после отклонения заявки/исключения недоступны.",
+                )
+            return
         if WOW_GUILD_ROLE_ID in role_ids:
             await self._sync_existing_wow_nickname(member)
             await self._send_dm(
                 member,
-                "👋 С возвращением! Вы уже состоите в гильдии ENEMY (World of Warcraft). "
+                "👋 С возвращением! Вы уже состоите в гильдии ENEMY в World of Warcraft. "
                 "Следите за объявлениями и игровыми активностями в Discord.",
             )
         elif WOW_ACCESS_ROLE_ID in role_ids:
@@ -714,7 +728,7 @@ class WorldOfWarcraftModule:
                 if role:
                     await self._send_dm(
                         member,
-                        f"✅ У вас есть роль **{role.name}** в направлении World of Warcraft ENEMY.",
+                        f"✅ У вас есть роль **{role.name}** в гильдии ENEMY в World of Warcraft.",
                     )
 
     async def on_member_update(self, before: discord.Member, after: discord.Member) -> None:
@@ -726,23 +740,32 @@ class WorldOfWarcraftModule:
         added_wow_roles = (after_ids - before_ids) & WOW_ROLE_IDS
         changed_nickname_roles = {WOW_GUILD_ROLE_ID, WOW_RAIDER_ROLE_ID}.intersection(before_ids ^ after_ids)
 
-        if added_wow_roles and self.is_user_blocked(after.id):
+        if self.is_user_blocked(after.id) and (after_ids & WOW_MEMBER_ROLE_IDS):
+            # Блокируем только членские роли. WOW_ACCESS_ROLE_ID намеренно
+            # исключена: её выдача остаётся доступной и она не снимается.
             await self._remove_all_wow_roles(
                 after,
-                "Запрет повторного доступа после отклонения/исключения WoW",
+                "Запрет членских WoW-ролей после отклонения/исключения",
             )
             await self._send_dm(
                 after,
-                "⛔ Вы не можете повторно получить роли направления World of Warcraft ENEMY. "
-                "Выдача роли была отменена.",
+                "✅ Базовая роль **World of Warcraft** не затронута и остаётся доступной. "
+                "После отклонения заявки/исключения нельзя повторно получить роли "
+                "**WoW гильдия**, **WoW рейдер** и **WoW офицер** или подать новую заявку.",
             )
             return
 
         if WOW_ACCESS_ROLE_ID in added_wow_roles:
-            if WOW_GUILD_ROLE_ID in after_ids:
+            if self.is_user_blocked(after.id):
                 await self._send_dm(
                     after,
-                    "👋 Добро пожаловать! Вы уже состоите в гильдии ENEMY (World of Warcraft). "
+                    "✅ Вам выдана базовая роль **World of Warcraft**. Она доступна независимо "
+                    "от решения по прежней заявке. Повторная заявка и членские роли WoW недоступны.",
+                )
+            elif WOW_GUILD_ROLE_ID in after_ids:
+                await self._send_dm(
+                    after,
+                    "👋 Добро пожаловать! Вы уже состоите в гильдии ENEMY в World of Warcraft. "
                     "Следите за объявлениями и игровыми активностями в Discord.",
                 )
             else:
@@ -753,7 +776,7 @@ class WorldOfWarcraftModule:
             if role:
                 await self._send_dm(
                     after,
-                    f"✅ Вам выдана роль **{role.name}** в направлении World of Warcraft ENEMY.",
+                    f"✅ Вам выдана роль **{role.name}** в гильдии ENEMY в World of Warcraft.",
                 )
 
         if WOW_GUILD_ROLE_ID in added_wow_roles:
