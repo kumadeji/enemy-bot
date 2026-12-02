@@ -4183,7 +4183,7 @@ class ServerIntroLayoutView(discord.ui.LayoutView):
             discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small),
             discord.ui.TextDisplay("### Открытые направления:\n* **World of Warcraft** (действующее, по заявке в разделе)\n* **DayZ** (неактуальное)\n* **Squad** (неактуальное)\n* **The Elder Scrolls** (неактуальное)"),
             discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small),
-            discord.ui.TextDisplay("### Закрытые направления:\n* **ArmA Reforger** (действующее, по заявке на сайте). Для дружественных сообществ ниже можно получить гостевую роль."),
+            discord.ui.TextDisplay("### Закрытые направления:\n* **ArmA Reforger** (действующее, по заявке на сайте).\n Для дружественных сообществ ниже можно получить гостевую роль."),
             # Блок ролей: разделитель -> подзаголовок -> меню выбора
             discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small),
             discord.ui.TextDisplay("### Роли"),
