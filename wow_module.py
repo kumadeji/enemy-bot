@@ -1172,7 +1172,7 @@ class WorldOfWarcraftModule:
             else:
                 await self._send_dm(
                     after,
-                    "✅ Вам выдана роль **WoW гильдия**. Добро пожаловать в состав ENEMY!",
+                    "✅ Вам выдана роль **WoW гильдия**. Добро пожаловать в состав ENEMY! Если хотите участвовать в рейдах, подайте еще дополнительную заявку в статик: <https://discord.com/channels/734494109032513699/1578100672484614204>",
                 )
 
         if changed_nickname_roles:
