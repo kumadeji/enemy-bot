@@ -1148,12 +1148,12 @@ class RecruitmentLayoutView(discord.ui.LayoutView):
         self.module = module
 
         apply_button = discord.ui.Button(
-            label="📝 Подать заявку",
+            label="📝 Подать заявку в гильдию",
             style=discord.ButtonStyle.primary,
             custom_id="wow_recruitment_apply",
         )
         static_button = discord.ui.Button(
-            label="🛡️ Заявка в статик",
+            label="🛡️ Подать заявку в статик",
             style=discord.ButtonStyle.success,
             custom_id="wow_static_apply",
         )
@@ -1231,14 +1231,14 @@ class WoWStaticApplicationModal(discord.ui.Modal):
             max_length=26,
         )
         self.class_spec = discord.ui.TextInput(
-            label="Класс и основной спек, есть ли офспек?",
-            placeholder="Укажите основной спек и, если есть, какой офспек",
+            label="Класс и основной спек, офспек",
+            placeholder="Укажите класс, основной спек и, если есть, какой офспек",
             required=True,
             max_length=200,
         )
         self.raid_experience = discord.ui.TextInput(
-            label="Есть ли рейдовый опыт?",
-            placeholder="Если да, опишите какой",
+            label="Рейдовый опыт",
+            placeholder="Есть ли рейдовый опыт? Если да, опишите какой",
             style=discord.TextStyle.paragraph,
             required=True,
             max_length=1000,
@@ -1246,8 +1246,8 @@ class WoWStaticApplicationModal(discord.ui.Modal):
         self.availability = discord.ui.TextInput(
             label="Какое время для рейдов вам подходит?",
             placeholder=(
-                "ЧТ–ПТ (19:30–22:30) / ПТ–СБ / (19:30–22:30)"
-                "СБ–ВС (19:30–22:30); Другое: ..."
+                "1) ЧТ–ПТ (19:30–22:30) / 2) ПТ–СБ (19:30–22:30) / "
+                "3) СБ–ВС (19:30–22:30); 4) Другое: ..."
             ),
             style=discord.TextStyle.paragraph,
             required=True,
