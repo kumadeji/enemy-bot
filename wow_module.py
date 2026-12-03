@@ -51,8 +51,10 @@ WOW_RECRUITMENT_TEXT = (
     "* PvP и другие активности по интересам участников.\n\n"
     "Нас уже **160+**, и мы рады игрокам **любых классов и уровней**.\n\n"
     "**Как присоединиться?**\n"
-    "Заходите в Discord гильдии, выбирайте игровые роли и отправляйте заявку "
-    "кнопкой ниже. Набор в первую очередь будет проходить "
+    "Заходите в Discord гильдии и выбирайте игровые роли. Кнопка «Подать заявку» "
+    "отправляет заявку на вступление в гильдию, а «Заявка в статик» — отдельную "
+    "заявку на получение роли WoW рейдер для уже состоящих в гильдии. "
+    "Набор в первую очередь будет проходить "
     "среди игроков, которые находятся в нашем Discord — так проще общаться, "
     "договариваться и готовиться к совместной игре.\n\n"
     "**Всем мира, добра и удачных приключений в Азероте!**"
@@ -273,9 +275,18 @@ class WorldOfWarcraftModule:
 
         await interaction.response.send_modal(WoWApplicationModal(self))
 
-    def _get_user_pending_or_accepted_application(self, user_id: int):
+    def _get_user_pending_or_accepted_application(
+        self,
+        user_id: int,
+        application_type: str = "guild",
+    ):
         for app_id, app in self.state.get("applications", {}).items():
-            if int(app.get("user_id", 0)) == int(user_id) and app.get("status") in {"pending", "accepted"}:
+            stored_type = app.get("application_type", "guild")
+            if (
+                int(app.get("user_id", 0)) == int(user_id)
+                and stored_type == application_type
+                and app.get("status") in {"pending", "accepted"}
+            ):
                 return app_id, app
         return None
 
@@ -315,6 +326,7 @@ class WorldOfWarcraftModule:
             app_id = uuid.uuid4().hex[:12]
             submitted_at = datetime.now(timezone.utc).isoformat()
             app = {
+                "application_type": "guild",
                 "user_id": member.id,
                 "guild_id": member.guild.id,
                 "game_nickname": game_nickname.strip(),
@@ -332,13 +344,12 @@ class WorldOfWarcraftModule:
             channel = self.bot.get_channel(WOW_APPLICATIONS_CHANNEL_ID)
             if channel is None:
                 channel = await self.bot.fetch_channel(WOW_APPLICATIONS_CHANNEL_ID)
+            self._check_officer_ping_permissions(channel)
             message = await channel.send(
                 view=ApplicationMessageView(self, app_id),
-                # Разрешаем пинг только роли WoW офицер; остальные упоминания
-                # в тексте заявки по-прежнему экранируются.
-                allowed_mentions=discord.AllowedMentions(
-                    roles=[discord.Object(id=WOW_OFFICER_ROLE_ID)]
-                ),
+                # TextDisplay с <@&...> поддерживает пинги; разрешена только
+                # роль WoW офицер, все остальные упоминания запрещены.
+                allowed_mentions=self._officer_allowed_mentions(),
             )
         except Exception as exc:
             LOGGER.exception("Не удалось отправить заявку WoW в админский канал")
@@ -363,11 +374,333 @@ class WorldOfWarcraftModule:
             ephemeral=True,
         )
 
+    async def open_static_application_modal(self, interaction: discord.Interaction) -> None:
+        member = interaction.user
+        if not isinstance(member, discord.Member):
+            await interaction.response.send_message("Форму можно отправить только на сервере.", ephemeral=True)
+            return
+        if self.is_user_blocked(member.id):
+            await interaction.response.send_message(
+                "⛔ Подача заявки для вашего аккаунта недоступна.", ephemeral=True
+            )
+            return
+        if not any(role.id == WOW_GUILD_ROLE_ID for role in member.roles):
+            await interaction.response.send_message(
+                "Заявку в статик могут подавать только участники с ролью **WoW гильдия**.",
+                ephemeral=True,
+            )
+            return
+        if any(role.id == WOW_RAIDER_ROLE_ID for role in member.roles):
+            await interaction.response.send_message(
+                "У вас уже есть роль **WoW рейдер**.", ephemeral=True
+            )
+            return
+        existing = self._get_user_pending_or_accepted_application(member.id, "static")
+        if existing:
+            _, app = existing
+            status_text = "находится на рассмотрении" if app.get("status") == "pending" else "уже одобрена"
+            await interaction.response.send_message(
+                f"Ваша заявка в статик {status_text}. Повторная отправка сейчас недоступна.",
+                ephemeral=True,
+            )
+            return
+        await interaction.response.send_modal(WoWStaticApplicationModal(self))
+
+    async def submit_static_application(
+        self,
+        interaction: discord.Interaction,
+        game_nickname: str,
+        class_spec: str,
+        raid_experience: str,
+        availability: str,
+        raid_lead_experience: str,
+    ) -> None:
+        member = interaction.user
+        if not isinstance(member, discord.Member):
+            await interaction.response.send_message("Форму можно отправить только на сервере.", ephemeral=True)
+            return
+        if self.is_user_blocked(member.id):
+            await interaction.response.send_message(
+                "⛔ Подача заявки для вашего аккаунта недоступна.", ephemeral=True
+            )
+            return
+        if not any(role.id == WOW_GUILD_ROLE_ID for role in member.roles):
+            await interaction.response.send_message(
+                "Для подачи заявки в статик необходима роль **WoW гильдия**.", ephemeral=True
+            )
+            return
+        if any(role.id == WOW_RAIDER_ROLE_ID for role in member.roles):
+            await interaction.response.send_message(
+                "У вас уже есть роль **WoW рейдер**.", ephemeral=True
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        async with self._state_lock:
+            existing = self._get_user_pending_or_accepted_application(member.id, "static")
+            if existing:
+                await interaction.followup.send(
+                    "У вас уже есть активная заявка в статик. Дождитесь решения офицеров.",
+                    ephemeral=True,
+                )
+                return
+            app_id = uuid.uuid4().hex[:12]
+            self.state.setdefault("applications", {})[app_id] = {
+                "application_type": "static",
+                "user_id": member.id,
+                "guild_id": member.guild.id,
+                "game_nickname": game_nickname.strip(),
+                "class_spec": class_spec.strip(),
+                "raid_experience": raid_experience.strip(),
+                "availability": availability.strip(),
+                "raid_lead_experience": raid_lead_experience.strip(),
+                "submitted_at": datetime.now(timezone.utc).isoformat(),
+                "status": "pending",
+                "submitted_by_tag": str(member),
+            }
+            self._save_state_sync()
+
+        try:
+            channel = self.bot.get_channel(WOW_APPLICATIONS_CHANNEL_ID)
+            if channel is None:
+                channel = await self.bot.fetch_channel(WOW_APPLICATIONS_CHANNEL_ID)
+            self._check_officer_ping_permissions(channel)
+            message = await channel.send(
+                view=ApplicationMessageView(self, app_id),
+                allowed_mentions=self._officer_allowed_mentions(),
+            )
+        except Exception as exc:
+            LOGGER.exception("Не удалось отправить заявку в статик в админский канал")
+            async with self._state_lock:
+                self.state.get("applications", {}).pop(app_id, None)
+                self._save_state_sync()
+            await interaction.followup.send(
+                f"Не удалось доставить заявку офицерам. Попробуйте позже. ({type(exc).__name__})",
+                ephemeral=True,
+            )
+            return
+
+        async with self._state_lock:
+            self.state["applications"][app_id]["message_id"] = message.id
+            self.state["applications"][app_id]["admin_channel_id"] = WOW_APPLICATIONS_CHANNEL_ID
+            self._save_state_sync()
+
+        await interaction.followup.send(
+            "✅ Заявка в статик отправлена! Офицеры рассмотрят её и сообщат вам о решении в личных сообщениях.",
+            ephemeral=True,
+        )
+
+    async def _handle_static_application_action_locked(
+        self,
+        interaction: discord.Interaction,
+        app_id: str,
+        action: str,
+    ) -> None:
+        reviewer = interaction.user
+        if not isinstance(reviewer, discord.Member) or not any(
+            role.id == WOW_OFFICER_ROLE_ID for role in reviewer.roles
+        ):
+            await interaction.response.send_message(
+                "⛔ Рассматривать заявки могут только пользователи с ролью **WoW офицер**.",
+                ephemeral=True,
+            )
+            return
+
+        app = self.state.get("applications", {}).get(app_id)
+        if not app or app.get("application_type") != "static":
+            await interaction.response.send_message("Заявка в статик не найдена.", ephemeral=True)
+            return
+        expected_status = "pending" if action in {"accept", "reject"} else "accepted"
+        if action not in {"accept", "reject", "exclude"} or app.get("status") != expected_status:
+            await interaction.response.send_message(
+                "Эта заявка уже обработана или действие больше недоступно.", ephemeral=True
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        target = await self._fetch_member(
+            int(app.get("guild_id", interaction.guild_id)), int(app["user_id"])
+        )
+
+        if action == "accept":
+            if target is None:
+                await interaction.followup.send(
+                    "Пользователь уже отсутствует на сервере. Выдать роль WoW рейдер сейчас невозможно.",
+                    ephemeral=True,
+                )
+                return
+            if not any(role.id == WOW_GUILD_ROLE_ID for role in target.roles):
+                await interaction.followup.send(
+                    "У пользователя больше нет роли **WoW гильдия**. Сначала необходимо восстановить членство в гильдии.",
+                    ephemeral=True,
+                )
+                return
+            raider_role = target.guild.get_role(WOW_RAIDER_ROLE_ID)
+            if raider_role is None:
+                await interaction.followup.send(
+                    f"Не найдена роль WoW рейдер (`{WOW_RAIDER_ROLE_ID}`). Проверьте ID роли.",
+                    ephemeral=True,
+                )
+                return
+            try:
+                if raider_role not in target.roles:
+                    self._silent_role_notifications.add((target.id, WOW_RAIDER_ROLE_ID))
+                    await target.add_roles(
+                        raider_role,
+                        reason=f"Принятие в WoW статик: офицер {reviewer.id}",
+                    )
+            except Exception as exc:
+                self._silent_role_notifications.discard((target.id, WOW_RAIDER_ROLE_ID))
+                LOGGER.exception("Не удалось выдать роль WoW рейдер пользователю %s", target.id)
+                await interaction.followup.send(
+                    f"Не удалось выдать роль WoW рейдер: {exc}", ephemeral=True
+                )
+                return
+
+            async with self._state_lock:
+                stored_app = self.state["applications"][app_id]
+                stored_app["status"] = "accepted"
+                stored_app["reviewed_at"] = datetime.now(timezone.utc).isoformat()
+                stored_app["reviewed_by"] = reviewer.id
+                self._save_state_sync()
+
+            await self._sync_existing_wow_nickname(target)
+            await self._send_dm(
+                target,
+                "✅ **Ваша заявка в статик ENEMY одобрена!**\n\n"
+                "Вам дополнительно выдана роль **WoW рейдер**. Роль **WoW гильдия** сохранена.",
+            )
+            await self._refresh_application_message(interaction, app_id)
+            await interaction.followup.send(
+                "✅ Игрок принят в статик: роль **WoW рейдер** выдана дополнительно к роли **WoW гильдия**.",
+                ephemeral=True,
+            )
+            return
+
+        if action == "reject":
+            async with self._state_lock:
+                stored_app = self.state["applications"][app_id]
+                stored_app["status"] = "rejected"
+                stored_app["reviewed_at"] = datetime.now(timezone.utc).isoformat()
+                stored_app["reviewed_by"] = reviewer.id
+                self._save_state_sync()
+            if target is not None:
+                await self._send_dm(
+                    target,
+                    "ℹ️ **Ваша заявка в статик ENEMY не одобрена.**\n\n"
+                    "Роль **WoW гильдия** остаётся у вас. Роль **WoW рейдер** не выдавалась.",
+                )
+            await self._refresh_application_message(interaction, app_id)
+            await interaction.followup.send(
+                "❌ Заявка в статик не одобрена. Роль **WoW гильдия** не затронута, роль **WoW рейдер** не выдана.",
+                ephemeral=True,
+            )
+            return
+
+        # Исключение из статика снимает ТОЛЬКО роль WoW рейдер.
+        if target is not None:
+            raider_role = target.guild.get_role(WOW_RAIDER_ROLE_ID)
+            if raider_role is not None and raider_role in target.roles:
+                try:
+                    await target.remove_roles(
+                        raider_role,
+                        reason=f"Исключение из WoW статика: офицер {reviewer.id}",
+                    )
+                except Exception as exc:
+                    LOGGER.exception("Не удалось снять роль WoW рейдер у пользователя %s", target.id)
+                    await interaction.followup.send(
+                        f"Не удалось снять роль WoW рейдер: {exc}. Статус заявки не изменён.",
+                        ephemeral=True,
+                    )
+                    return
+
+        async with self._state_lock:
+            stored_app = self.state["applications"][app_id]
+            stored_app["status"] = "excluded"
+            stored_app["reviewed_at"] = datetime.now(timezone.utc).isoformat()
+            stored_app["reviewed_by"] = reviewer.id
+            self._save_state_sync()
+
+        if target is not None:
+            await self._sync_existing_wow_nickname(target)
+            await self._send_dm(
+                target,
+                "🚫 **Вы исключены из статика ENEMY.**\n\n"
+                "Снята только роль **WoW рейдер**. Роль **WoW гильдия** сохранена.",
+            )
+        await self._refresh_application_message(interaction, app_id)
+        details = (
+            "Снята только роль **WoW рейдер**; роль **WoW гильдия** сохранена."
+            if target is not None
+            else "Пользователь отсутствует на сервере; статус исключения из статика сохранён."
+        )
+        await interaction.followup.send(f"🚫 Игрок исключён из статика. {details}", ephemeral=True)
+
+    @staticmethod
+    def _officer_allowed_mentions() -> discord.AllowedMentions:
+        # Разрешаем только явное упоминание роли WoW офицер.
+        return discord.AllowedMentions(
+            everyone=False,
+            users=False,
+            roles=[discord.Object(id=WOW_OFFICER_ROLE_ID)],
+            replied_user=False,
+        )
+
+    def _check_officer_ping_permissions(self, channel: Any) -> None:
+        """Пишет понятное предупреждение, если Discord не сможет уведомить роль."""
+        try:
+            guild = getattr(channel, "guild", None)
+            if guild is None:
+                return
+            role = guild.get_role(WOW_OFFICER_ROLE_ID)
+            bot_member = getattr(guild, "me", None)
+            if bot_member is None and getattr(self.bot, "user", None) is not None:
+                bot_member = guild.get_member(self.bot.user.id)
+            if role is None:
+                LOGGER.error("Не найдена роль WoW офицер (%s) на сервере %s", WOW_OFFICER_ROLE_ID, guild.id)
+                return
+            if bot_member is None:
+                LOGGER.warning("Не удалось проверить права бота для пинга роли WoW офицер")
+                return
+            permissions = channel.permissions_for(bot_member)
+            if not role.mentionable and not permissions.mention_everyone:
+                LOGGER.error(
+                    "Discord не отправит пинг роли WoW офицер: роль не упоминаемая, "
+                    "а у бота нет права Mention Everyone в канале %s. "
+                    "Включите Mentionable у роли или выдайте боту это право в канале.",
+                    getattr(channel, "id", "?"),
+                )
+        except Exception:
+            LOGGER.exception("Не удалось проверить возможность пинга роли WoW офицер")
+
     def render_application_text(self, app_id: str) -> str:
         app = self.state.get("applications", {}).get(app_id, {})
         user_id = int(app.get("user_id", 0))
         timestamp = self._timestamp(app.get("submitted_at"))
         status = app.get("status", "pending")
+
+        if app.get("application_type", "guild") == "static":
+            static_status_lines = {
+                "pending": "🟡 **Статус:** ожидает рассмотрения заявки в статик",
+                "accepted": "✅ **Статус:** игрок принят в статик · роль WoW рейдер выдана",
+                "rejected": "❌ **Статус:** игрок не принят в статик · роль WoW гильдия сохранена",
+                "excluded": "🚫 **Статус:** игрок исключён из статика · роль WoW рейдер снята, WoW гильдия сохранена",
+            }
+            static_lines = [
+                "## Заявка в статик ENEMY",
+                f"**Профиль:** <@{user_id}> · `{user_id}` · [Постоянная ссылка](https://discord.com/users/{user_id})",
+                f"**Дата подачи:** <t:{timestamp}:F>" if timestamp else "**Дата подачи:** неизвестно",
+                "",
+                static_status_lines.get(status, "**Статус:** неизвестен"),
+                "",
+                f"**1. Ваш игровой никнейм: **{self._escape_field(app.get('game_nickname', '—'))}",
+                f"**2. Ваш класс и основной спек, офспек: **{self._escape_field(app.get('class_spec', '—'))}",
+                f"**3. Рейдовый опыт: **{self._escape_field(app.get('raid_experience', '—'))}",
+                f"**4. Подходящее время для рейдов: **{self._escape_field(app.get('availability', '—'))}",
+                f"**5. Опыт рейд-лидера или помощника: **{self._escape_field(app.get('raid_lead_experience', '—'))}",
+            ]
+            return "\n".join(static_lines)
+
         status_lines = {
             "pending": "🟡 **Статус:** ожидает рассмотрения",
             "accepted": "✅ **Статус:** кандидат принят в гильдию",
@@ -416,7 +749,11 @@ class WorldOfWarcraftModule:
         # при почти одновременном нажатии кнопок несколькими офицерами.
         lock = self._application_action_locks.setdefault(app_id, asyncio.Lock())
         async with lock:
-            await self._handle_application_action_locked(interaction, app_id, action)
+            app = self.state.get("applications", {}).get(app_id, {})
+            if app.get("application_type", "guild") == "static":
+                await self._handle_static_application_action_locked(interaction, app_id, action)
+            else:
+                await self._handle_application_action_locked(interaction, app_id, action)
 
     async def _handle_application_action_locked(
         self,
@@ -772,6 +1109,10 @@ class WorldOfWarcraftModule:
                 await self._send_dm(after, self._welcome_text(after))
 
         for role_id in added_wow_roles - {WOW_ACCESS_ROLE_ID, WOW_GUILD_ROLE_ID}:
+            silent_key = (after.id, role_id)
+            if silent_key in self._silent_role_notifications:
+                self._silent_role_notifications.discard(silent_key)
+                continue
             role = after.guild.get_role(role_id)
             if role:
                 await self._send_dm(
@@ -811,16 +1152,25 @@ class RecruitmentLayoutView(discord.ui.LayoutView):
             style=discord.ButtonStyle.primary,
             custom_id="wow_recruitment_apply",
         )
+        static_button = discord.ui.Button(
+            label="🛡️ Заявка в статик",
+            style=discord.ButtonStyle.success,
+            custom_id="wow_static_apply",
+        )
 
         async def _callback(interaction: discord.Interaction):
             await self.module.open_application_modal(interaction)
 
+        async def _static_callback(interaction: discord.Interaction):
+            await self.module.open_static_application_modal(interaction)
+
         apply_button.callback = _callback
+        static_button.callback = _static_callback
         self.add_item(
             discord.ui.Container(
                 discord.ui.TextDisplay(WOW_RECRUITMENT_TEXT),
                 discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.large),
-                discord.ui.ActionRow(apply_button),
+                discord.ui.ActionRow(apply_button, static_button),
                 accent_color=9881319,
             )
         )
@@ -870,6 +1220,63 @@ class WoWApplicationModal(discord.ui.Modal):
         )
 
 
+class WoWStaticApplicationModal(discord.ui.Modal):
+    def __init__(self, module: WorldOfWarcraftModule):
+        super().__init__(title="Заявка в статик ENEMY")
+        self.module = module
+        self.game_nickname = discord.ui.TextInput(
+            label="Ваш игровой никнейм",
+            placeholder="Например, Thrall",
+            required=True,
+            max_length=26,
+        )
+        self.class_spec = discord.ui.TextInput(
+            label="Класс и основной спек, есть ли офспек?",
+            placeholder="Укажите основной спек и, если есть, какой офспек",
+            required=True,
+            max_length=200,
+        )
+        self.raid_experience = discord.ui.TextInput(
+            label="Есть ли рейдовый опыт?",
+            placeholder="Если да, опишите какой",
+            style=discord.TextStyle.paragraph,
+            required=True,
+            max_length=1000,
+        )
+        self.availability = discord.ui.TextInput(
+            label="Какое время для рейдов вам подходит?",
+            placeholder=(
+                "ЧТ–ПТ (19:30–22:30) / ПТ–СБ / (19:30–22:30)"
+                "СБ–ВС (19:30–22:30); Другое: ..."
+            ),
+            style=discord.TextStyle.paragraph,
+            required=True,
+            max_length=500,
+        )
+        self.raid_lead_experience = discord.ui.TextInput(
+            label="Опыт рейд-лидера или помощника",
+            placeholder="Есть ли такой опыт? Если да, опишите какой",
+            style=discord.TextStyle.paragraph,
+            required=True,
+            max_length=1000,
+        )
+        self.add_item(self.game_nickname)
+        self.add_item(self.class_spec)
+        self.add_item(self.raid_experience)
+        self.add_item(self.availability)
+        self.add_item(self.raid_lead_experience)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await self.module.submit_static_application(
+            interaction,
+            self.game_nickname.value,
+            self.class_spec.value,
+            self.raid_experience.value,
+            self.availability.value,
+            self.raid_lead_experience.value,
+        )
+
+
 class ApplicationMessageView(discord.ui.LayoutView):
     def __init__(self, module: WorldOfWarcraftModule, app_id: str):
         super().__init__(timeout=None)
@@ -885,17 +1292,20 @@ class ApplicationMessageView(discord.ui.LayoutView):
 
         children.append(discord.ui.TextDisplay(module.render_application_text(app_id)))
 
+        is_static_application = app.get("application_type", "guild") == "static"
+        custom_prefix = "wow_static_app" if is_static_application else "wow_app"
+
         if status == "pending":
             children.append(discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small))
             accept_button = discord.ui.Button(
-                label="✅ Принять",
+                label="✅ Принять в статик" if is_static_application else "✅ Принять",
                 style=discord.ButtonStyle.success,
-                custom_id=f"wow_app:{app_id}:accept",
+                custom_id=f"{custom_prefix}:{app_id}:accept",
             )
             reject_button = discord.ui.Button(
-                label="❌ Не принять",
+                label="❌ Не принимать" if is_static_application else "❌ Не принять",
                 style=discord.ButtonStyle.danger,
-                custom_id=f"wow_app:{app_id}:reject",
+                custom_id=f"{custom_prefix}:{app_id}:reject",
             )
 
             async def _accept(interaction: discord.Interaction):
@@ -911,9 +1321,9 @@ class ApplicationMessageView(discord.ui.LayoutView):
         elif status == "accepted":
             children.append(discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small))
             exclude_button = discord.ui.Button(
-                label="🚫 Исключить",
+                label="🚫 Исключить из статика" if is_static_application else "🚫 Исключить",
                 style=discord.ButtonStyle.danger,
-                custom_id=f"wow_app:{app_id}:exclude",
+                custom_id=f"{custom_prefix}:{app_id}:exclude",
             )
 
             async def _exclude(interaction: discord.Interaction):
