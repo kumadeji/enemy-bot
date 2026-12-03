@@ -27,6 +27,8 @@ WOW_RAIDER_ROLE_ID = 1557399390455599154       # WoW рейдер
 WOW_OFFICER_ROLE_ID = 1557399387150483626      # WoW офицер
 
 WOW_RECRUITMENT_CHANNEL_ID = 1576984769991024710
+WOW_STATIC_RECRUITMENT_CHANNEL_ID = 1578100672484614204
+WOW_STATIC_CONTACT_USER_ID = 328581459998801920
 WOW_APPLICATIONS_CHANNEL_ID = 1576984083710484631
 WOW_SELF_ASSIGN_CHANNEL_ID = 1447222045539827876
 
@@ -51,9 +53,9 @@ WOW_RECRUITMENT_TEXT = (
     "* PvP и другие активности по интересам участников.\n\n"
     "Нас уже **160+**, и мы рады игрокам **любых классов и уровней**.\n\n"
     "**Как присоединиться?**\n"
-    "Заходите в Discord гильдии и выбирайте игровые роли. Кнопка «Подать заявку» "
-    "отправляет заявку на вступление в гильдию, а «Заявка в статик» — отдельную "
-    "заявку на получение роли WoW рейдер для уже состоящих в гильдии. "
+    "Заходите в Discord гильдии и выбирайте игровые роли. Кнопка «Подать заявку в гильдию» "
+    "отправляет заявку на вступление в гильдию. Для подачи заявки в статик используйте "
+    f"отдельное сообщение в канале <#{WOW_STATIC_RECRUITMENT_CHANNEL_ID}>. "
     "Набор в первую очередь будет проходить "
     "среди игроков, которые находятся в нашем Discord — так проще общаться, "
     "договариваться и готовиться к совместной игре.\n\n"
@@ -76,6 +78,7 @@ class WorldOfWarcraftModule:
         self._application_action_locks: dict[str, asyncio.Lock] = {}
         self.state: dict[str, Any] = {
             "recruitment_message_id": None,
+            "static_recruitment_message_id": None,
             "applications": {},
             "blocked_users": {},
         }
@@ -86,6 +89,7 @@ class WorldOfWarcraftModule:
         if not self.data_path.exists():
             return {
                 "recruitment_message_id": None,
+                "static_recruitment_message_id": None,
                 "applications": {},
                 "blocked_users": {},
                 "original_nicknames": {},
@@ -96,6 +100,7 @@ class WorldOfWarcraftModule:
             if not isinstance(loaded, dict):
                 raise ValueError("корень JSON должен быть объектом")
             loaded.setdefault("recruitment_message_id", None)
+            loaded.setdefault("static_recruitment_message_id", None)
             loaded.setdefault("applications", {})
             loaded.setdefault("blocked_users", {})
             loaded.setdefault("original_nicknames", {})
@@ -104,6 +109,7 @@ class WorldOfWarcraftModule:
             LOGGER.exception("Не удалось прочитать %s; использую пустое состояние", self.data_path)
             return {
                 "recruitment_message_id": None,
+                "static_recruitment_message_id": None,
                 "applications": {},
                 "blocked_users": {},
                 "original_nicknames": {},
@@ -154,6 +160,7 @@ class WorldOfWarcraftModule:
 
         if not self._views_registered:
             self.bot.add_view(RecruitmentLayoutView(self))
+            self.bot.add_view(StaticRecruitmentLayoutView(self))
 
             # Восстанавливаем кнопки на ранее отправленных заявках после перезапуска.
             for app_id, app in self.state.get("applications", {}).items():
@@ -173,6 +180,7 @@ class WorldOfWarcraftModule:
         # При недоступности канала оставляем модуль неинициализированным: повторный
         # on_ready попробует ещё раз, но persistent views второй раз не регистрируются.
         await self.ensure_recruitment_message()
+        await self.ensure_static_recruitment_message()
         self._initialized = True
         LOGGER.info("Модуль World of Warcraft инициализирован")
 
@@ -211,6 +219,43 @@ class WorldOfWarcraftModule:
 
         async with self._state_lock:
             self.state["recruitment_message_id"] = message.id
+            self._save_state_sync()
+
+    async def ensure_static_recruitment_message(self) -> None:
+        channel = self.bot.get_channel(WOW_STATIC_RECRUITMENT_CHANNEL_ID)
+        if channel is None:
+            channel = await self.bot.fetch_channel(WOW_STATIC_RECRUITMENT_CHANNEL_ID)
+
+        message = None
+        saved_message_id = self.state.get("static_recruitment_message_id")
+        if saved_message_id:
+            try:
+                message = await channel.fetch_message(int(saved_message_id))
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                message = None
+
+        if message is None and hasattr(channel, "history"):
+            async for candidate in channel.history(limit=100):
+                if candidate.author.id != self.bot.user.id:
+                    continue
+                if self._message_has_custom_id(candidate, "wow_static_apply"):
+                    message = candidate
+                    break
+
+        view = StaticRecruitmentLayoutView(self)
+        allowed_mentions = discord.AllowedMentions(
+            everyone=False,
+            users=[discord.Object(id=WOW_STATIC_CONTACT_USER_ID)],
+            roles=False,
+            replied_user=False,
+        )
+        if message is None:
+            message = await channel.send(view=view, allowed_mentions=allowed_mentions)
+        else:
+            await message.edit(view=view, allowed_mentions=allowed_mentions)
+
+        async with self._state_lock:
+            self.state["static_recruitment_message_id"] = message.id
             self._save_state_sync()
 
     async def sync_existing_members(self) -> None:
@@ -1143,6 +1188,8 @@ class WorldOfWarcraftModule:
 
 
 class RecruitmentLayoutView(discord.ui.LayoutView):
+    """Публикация набора в гильдию с отдельной кнопкой вступления."""
+
     def __init__(self, module: WorldOfWarcraftModule):
         super().__init__(timeout=None)
         self.module = module
@@ -1152,25 +1199,49 @@ class RecruitmentLayoutView(discord.ui.LayoutView):
             style=discord.ButtonStyle.primary,
             custom_id="wow_recruitment_apply",
         )
-        static_button = discord.ui.Button(
+
+        async def _callback(interaction: discord.Interaction):
+            await self.module.open_application_modal(interaction)
+
+        apply_button.callback = _callback
+        self.add_item(
+            discord.ui.Container(
+                discord.ui.TextDisplay(WOW_RECRUITMENT_TEXT),
+                discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.large),
+                discord.ui.ActionRow(apply_button),
+                accent_color=9881319,
+            )
+        )
+
+
+class StaticRecruitmentLayoutView(discord.ui.LayoutView):
+    """Отдельная публикация набора в статик."""
+
+    def __init__(self, module: WorldOfWarcraftModule):
+        super().__init__(timeout=None)
+        self.module = module
+
+        apply_button = discord.ui.Button(
             label="🛡️ Подать заявку в статик",
             style=discord.ButtonStyle.success,
             custom_id="wow_static_apply",
         )
 
         async def _callback(interaction: discord.Interaction):
-            await self.module.open_application_modal(interaction)
-
-        async def _static_callback(interaction: discord.Interaction):
             await self.module.open_static_application_modal(interaction)
 
         apply_button.callback = _callback
-        static_button.callback = _static_callback
+        static_recruitment_text = (
+            "## 🛡️ Гильдия ENEMY — набор в статик открыт!\n\n"
+            "Для подачи заявки в статик ваш персонаж должен быть **60-го уровня**.\n\n"
+            "Чтобы подать заявку, нажмите кнопку ниже.\n\n"
+            f"По всем вопросам обращайтесь к <@{WOW_STATIC_CONTACT_USER_ID}>."
+        )
         self.add_item(
             discord.ui.Container(
-                discord.ui.TextDisplay(WOW_RECRUITMENT_TEXT),
+                discord.ui.TextDisplay(static_recruitment_text),
                 discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.large),
-                discord.ui.ActionRow(apply_button, static_button),
+                discord.ui.ActionRow(apply_button),
                 accent_color=9881319,
             )
         )
