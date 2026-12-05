@@ -1303,13 +1303,13 @@ class WoWStaticApplicationModal(discord.ui.Modal):
         )
         self.class_spec = discord.ui.TextInput(
             label="Класс и основной спек, офспек",
-            placeholder="Укажите класс, основной спек и, если есть, какой офспек",
+            placeholder="Укажите класс, основной спек и, если есть, офспек",
             required=True,
             max_length=200,
         )
         self.raid_experience = discord.ui.TextInput(
             label="Рейдовый опыт",
-            placeholder="Есть ли рейдовый опыт? Если да, опишите какой",
+            placeholder="Есть ли рейдовый опыт? Если да, опишите его",
             style=discord.TextStyle.paragraph,
             required=True,
             max_length=1000,
@@ -1326,7 +1326,7 @@ class WoWStaticApplicationModal(discord.ui.Modal):
         )
         self.raid_lead_experience = discord.ui.TextInput(
             label="Опыт рейд-лидера или помощника",
-            placeholder="Есть ли такой опыт? Если да, опишите какой",
+            placeholder="Есть ли такой опыт? Если да, опишите его",
             style=discord.TextStyle.paragraph,
             required=True,
             max_length=1000,

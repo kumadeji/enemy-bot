@@ -709,9 +709,9 @@ ROLE_IDS = {
     'kombat_squad': 1230600119053848787,
     'zam_kombat_squad': 1503144759084974150,
     'otpusk': 1536500577553481768,
-    'zapas_arma': 1496435854531366913,
-    'lichnyj_sostav_arma': 1449782732480577696,
-    'boec_arma': 1548661548585848882,           # "Боец ArmA" (общая для Личного состава и Запаса)
+    'lichniy_sostav_arma': 1496435854531366913,
+    'ofitserskiy_sostav_arma': 1449782732480577696,
+    'boec_arma': 1548661548585848882,           # "Боец ArmA" (общая для личного и офицерского состава)
     'klan_arma': 1284456321005129778,           # было 'boets_arma' — переименовано, ID тот же ("Клан ArmA")
     'klan_enemy': 1549047492555833425,          # БЫЛ 1048133924645240903 (устарел) — актуализирован ("КЛАН ENEMY")
     'gost_arma': 1250828979284213812,           # "Гость ArmA" — авто для состава "Отбор" + самостоятельный выбор (п.3)
@@ -747,7 +747,7 @@ PROJECT_ROLE_LABELS = {
 PROJECT_ROLE_KEYS = tuple(PROJECT_ROLE_LABELS.keys())
 PROJECT_ROLE_OPTIONS = [(ROLE_IDS[key], PROJECT_ROLE_LABELS[key]) for key in PROJECT_ROLE_KEYS]
 
-# Роли, которые автоматически выдаются при переходе из «Отбор» в «Запас».
+# Роли, которые автоматически выдаются при переходе из «Отбор» в «Личный состав».
 # После выдачи игрок управляет ими самостоятельно через панель канцелярии.
 CLAN_ENTRY_OPTIONAL_ROLE_KEYS = (*PROJECT_ROLE_KEYS, 'outings_arma')
 
@@ -762,7 +762,7 @@ OUTINGS_ARMA_ROLE_NAME = "Вылазки ArmA"
 # снимаются при переходе в 'Отставка', но не входят в обычную синхронизацию
 # активных ролей, так как их выбирают сами бойцы.
 EXPULSION_ROLE_KEYS = [
-    'zapas_arma', 'lichnyj_sostav_arma', 'kombat_arma', 'zam_kombat_arma',
+    'lichniy_sostav_arma', 'ofitserskiy_sostav_arma', 'kombat_arma', 'zam_kombat_arma',
     'boec_arma', 'klan_arma', 'klan_enemy',
     *PROJECT_ROLE_KEYS,
     'outings_arma',
@@ -892,16 +892,16 @@ def get_anketa_leadership_mentions(guild, games_interested: list) -> str:
 # понадобится тот же расчёт.
 
 ARMA_MANAGED_ROLE_KEYS = {
-    'kombat_arma', 'zam_kombat_arma', 'lichnyj_sostav_arma',
-    'boec_arma', 'zapas_arma',
+    'kombat_arma', 'zam_kombat_arma', 'ofitserskiy_sostav_arma',
+    'boec_arma', 'lichniy_sostav_arma',
     'klan_arma', 'klan_enemy',
     'otbor_arma', 'prinyaty_novobranets_arma', 'novobranets_arma',
 }
 ARMA_GUEST_ROLE_KEY = 'gost_arma'
 
 
-def _map_lichny_sostav_position(position: str) -> str:
-    """Сопоставляет должность 'Личного состава' с ключом роли. Матчинг по
+def _map_ofitserskiy_sostav_position(position: str) -> str:
+    """Сопоставляет должность 'Офицерского состава' с ключом роли. Матчинг по
     ключевым словам, а не по точной строке — формулировки на сайте могут
     отличаться ('Зам. командира батальона' vs 'Заместитель командира
     батальона'), и точное сравнение было бы ненадёжным."""
@@ -919,10 +919,10 @@ def _map_otbor_position(position: str) -> str:
         return 'prinyaty_novobranets_arma'
     return 'novobranets_arma'
 
-# Иерархия должностей "Личного состава" от низшей к высшей — используется
+# Иерархия должностей "Офицерского состава" от низшей к высшей — используется
 # для определения "повышение" это или "понижение" при смене должности
 # внутри одного и того же состава (см. compute_membership_change_dm).
-_LICHNY_SOSTAV_POSITION_RANK = {
+_OFITSERSKIY_SOSTAV_POSITION_RANK = {
     'boec_arma': 0,
     'zam_kombat_arma': 1,
     'kombat_arma': 2,
@@ -953,24 +953,24 @@ def compute_arma_role_keys(composition: str, position: str, active_warnings: int
     if composition == 'Отбор':
         pos_key = _map_otbor_position(position)
         return {'otbor_arma', pos_key}, 'add'
-    if composition == 'Запас':
-        return {'zapas_arma', 'boec_arma', 'klan_arma', 'klan_enemy'}, 'remove'
     if composition == 'Личный состав':
-        pos_key = _map_lichny_sostav_position(position)
-        return {'lichnyj_sostav_arma', pos_key, 'klan_arma', 'klan_enemy'}, 'remove'
+        return {'lichniy_sostav_arma', 'boec_arma', 'klan_arma', 'klan_enemy'}, 'remove'
+    if composition == 'Офицерский состав':
+        pos_key = _map_ofitserskiy_sostav_position(position)
+        return {'ofitserskiy_sostav_arma', pos_key, 'klan_arma', 'klan_enemy'}, 'remove'
     return None
 
 def compute_desired_nickname(composition: str, callsign: str):
     """Желаемый никнейм в зависимости от состава:
-      Личный состав / Запас -> "[En-Y]Позывной" (с клантегом)
+      Офицерский состав / Личный состав -> "[En-Y]Позывной" (с клантегом)
       Отбор / Отставка      -> "Позывной" (БЕЗ клантега — при переходе
-                                из Личного состава/Запаса в Отставку тег
+                                из Офицерского состава/Личного состава в Отставку тег
                                 убирается автоматически)
       неизвестный/пустой composition -> None (никнейм не трогаем вообще)
     Возвращает None и в случае пустого callsign — менять никнейм не на что."""
     if not callsign:
         return None
-    if composition in ACTIVE_CLAN_COMPOSITIONS:  # {"Личный состав", "Запас"}
+    if composition in ACTIVE_CLAN_COMPOSITIONS:  # {"Офицерский состав", "Личный состав"}
         return f"{CLAN_TAG}{callsign}"
     if composition in ("Отбор", "Отставка"):
         return callsign
@@ -1050,7 +1050,7 @@ CLAN_ROSTER_GAME = "Arma Reforger"
 # Только эти composition считаются ДЕЙСТВУЮЩИМИ игроками клана.
 # Остальные (например, "Отбор", "Кандидат" и т.п.) физически не состоят
 # в клане и не должны иметь никаких прав бойца клана в боте.
-ACTIVE_CLAN_COMPOSITIONS = {"Личный состав", "Запас"}
+ACTIVE_CLAN_COMPOSITIONS = {"Офицерский состав", "Личный состав"}
 
 # Все "JSON-файлы" бота на самом деле хранятся как документы в Firestore,
 # в коллекции botData. Ключ словаря — старое имя файла (для обратной совместимости
@@ -1511,7 +1511,7 @@ def _firebase_load_roster_sync():
     обходит правила безопасности — читать всю коллекцию для бота безопасно,
     хотя клиентским приложениям сайта это запрещено правилами Firestore).
     Возвращает (members, created_at_map) — members содержит ТОЛЬКО игроков
-    с composition 'Личный состав'/'Запас', created_at_map — дату регистрации
+    с composition 'Офицерский состав'/'Личный состав', created_at_map — дату регистрации
     ВСЕХ найденных профилей (нужна для фильтрации 'Не отметились' у старых
     мероприятий, см. get_active_members).
 
@@ -1539,7 +1539,7 @@ def _firebase_load_roster_sync():
             continue
         members.append(nickname)
     if skipped:
-        print(f"ℹ️ Пропущено {skipped} профилей из-за неподходящего состава (не 'Личный состав'/'Запас')")
+        print(f"ℹ️ Пропущено {skipped} профилей из-за неподходящего состава (не 'Офицерский состав'/'Личный состав')")
     return members, created_at_map
 
 async def load_clan_members_from_firebase():
@@ -4077,7 +4077,7 @@ async def process_self_assign_selection(interaction: discord.Interaction, select
 
     if require_clan_member and not member_has_klan_arma_role(member):
         denial_text = clan_member_required_message or es(
-            "⛔ Выбор проектных ролей доступен только бойцам составов «Запас» и «Личный состав» ArmA."
+            "⛔ Выбор проектных ролей доступен только бойцам из «Личного состава» и «Офицерского состава» ArmA."
         )
         await interaction.followup.send(denial_text, ephemeral=True)
         return
@@ -4092,8 +4092,8 @@ async def process_self_assign_selection(interaction: discord.Interaction, select
     if blocked_wow_attempt:
         selected_ids.discard(WOW_ACCESS_ROLE_ID)
 
-    # Роль 'Клан ArmA' автоматически есть у действующих бойцов 'Запаса' и
-    # 'Личного состава'. Ограничение гостевой роли сохраняем без изменений.
+    # Роль 'Клан ArmA' автоматически есть у действующих бойцов 'Личного состава' и
+    # 'Офицерского состава'. Ограничение гостевой роли сохраняем без изменений.
     guest_role_id = ROLE_IDS.get('gost_arma')
     klan_arma_role = guild.get_role(ROLE_IDS['klan_arma']) if guild and ROLE_IDS.get('klan_arma') else None
     is_already_clan_member = bool(klan_arma_role and klan_arma_role in member.roles)
@@ -4137,7 +4137,7 @@ async def process_self_assign_selection(interaction: discord.Interaction, select
     message_lines = [es("✅ ") + " | ".join(parts)]
     if blocked_guest_attempt:
         message_lines.append(es("⚠️ Роль 'Гость ArmA' вам не нужна и не может быть выдана: вы уже состоите "
-                                 "в клане (состав 'Запас' или выше). Она предназначена только для тех, кто "
+                                 "в клане (состав 'Личный состав' или выше). Она предназначена только для тех, кто "
                                  "ещё не входит в клан."))
     if blocked_wow_attempt:
         message_lines.append(
@@ -4183,7 +4183,7 @@ class ServerIntroLayoutView(discord.ui.LayoutView):
             discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small),
             discord.ui.TextDisplay("### Открытые направления:\n* **World of Warcraft** (действующее, по заявке в разделе)\n* **DayZ** (неактуальное)\n* **Squad** (неактуальное)\n* **The Elder Scrolls** (неактуальное)"),
             discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small),
-            discord.ui.TextDisplay("### Закрытые направления:\n* **ArmA Reforger** (действующее, по заявке на сайте)\n\nДля дружественных сообществ ниже можно получить гостевую роль."),
+            discord.ui.TextDisplay("### Закрытые направления:\n* **ArmA Reforger** (действующее, по заявке на сайте)\n\nДля дружественных сообществ и отрядов ниже можно получить гостевую роль."),
             # Блок ролей: разделитель -> подзаголовок -> меню выбора
             discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small),
             discord.ui.TextDisplay("### Роли"),
@@ -4460,7 +4460,7 @@ class EventSetupView(discord.ui.View):
     не превышая лимит Discord в 5 текстовых полей на одну модалку.
 
     player_mode=True — используется для мероприятий, создаваемых игроками
-    (состав "Запас"+) через раздел "🔵канцелярия-arma": скрывает выбор
+    (состав "Личный состав"+) через раздел "🔵канцелярия-arma": скрывает выбор
     количества игр (всегда 0) и обязательности отметок (всегда необязательны),
     а также исключает из выбора картинки echo/asvdv/tt (зарезервированы за
     официальными клановыми матчами, создаваемыми только командованием)."""
@@ -5299,7 +5299,7 @@ def validate_event_times(start: datetime, end: datetime, creating: bool,
 
 def user_can_manage_event(user_id: int, event: dict) -> bool:
     """Комбат/заместитель — всегда; либо автор мероприятия (боец состава
-    'Запас'+, создавший его через раздел '🔵канцелярия-arma') — только для
+    'Личный состав'+, создавший его через раздел '🔵канцелярия-arma') — только для
     СВОИХ мероприятий. created_by_discord_id отсутствует (None) у всех
     мероприятий, созданных командованием/еженедельными шаблонами — для них
     доступ остаётся строго административным."""
@@ -6380,7 +6380,7 @@ _LAST_KNOWN_ARMA_COMPOSITION: dict[str, str] = {}
 
 async def _handle_roster_membership_change(uid: str, composition: str):
     """Отслеживает переходы состава конкретного бойца между 'состоит в
-    активном составе клана' (Личный состав/Запас) и 'не состоит' (Отбор/
+    активном составе клана' (Офицерский состав/Личный состав) и 'не состоит' (Отбор/
     Отставка/что угодно ещё). При КАЖДОМ таком переходе (а также при первом
     обнаружении этого uid вообще — что произойдёт для ВСЕХ профилей сразу
     при запуске бота, так как watcher слушает всю коллекцию 'profiles' без
@@ -6439,9 +6439,9 @@ def compute_membership_change_dm(previous_composition: str, previous_position: s
     if previous_composition == composition and previous_position == position:
         return None
 
-    # Отбор -> Запас: кандидат стал полноценным членом клана
-    if previous_composition == 'Отбор' and composition == 'Запас':
-        return es("🎉 Поздравляем! Вы стали полноценным членом клана — переведены в состав «Запас»!")
+    # Отбор -> Личный состав: кандидат стал полноценным членом клана
+    if previous_composition == 'Отбор' and composition == 'Личный состав':
+        return es("🎉 Поздравляем! Вы стали полноценным членом клана — переведены в состав «Личный состав»!")
 
     # Внутри "Отбор": заявка успешно рассмотрена (Новобранец -> Принятый новобранец)
     if previous_composition == 'Отбор' and composition == 'Отбор':
@@ -6449,16 +6449,16 @@ def compute_membership_change_dm(previous_composition: str, previous_position: s
             return es("🎉 Ваша заявка успешно рассмотрена командованием! Вы стали принятым новобранцем, осталось только завершить все процедуры регистрации!")
         return None
 
-    # Запас <-> Личный состав
-    if previous_composition == 'Запас' and composition == 'Личный состав':
-        return es("🎉 Поздравляем с повышением! Вы переведены из состава «Запас» в «Личный состав».")
-    if previous_composition == 'Личный состав' and composition == 'Запас':
-        return es("📋 Вы переведены из «Личного состава» в состав «Запас».")
+    # Личный состав <-> Офицерский состав
+    if previous_composition == 'Личный состав' and composition == 'Офицерский состав':
+        return es("🎉 Поздравляем с повышением! Вы переведены из «Личного состава» в «Офицерский состав».")
+    if previous_composition == 'Офицерский состав' and composition == 'Личный состав':
+        return es("📋 Вы переведены из «Офицерского состава» в «Личный состав».")
 
-    # Внутри "Личный состав": изменение должности вверх/вниз
-    if previous_composition == 'Личный состав' and composition == 'Личный состав' and previous_position != position:
-        prev_rank = _LICHNY_SOSTAV_POSITION_RANK.get(_map_lichny_sostav_position(previous_position), 0)
-        new_rank = _LICHNY_SOSTAV_POSITION_RANK.get(_map_lichny_sostav_position(position), 0)
+    # Внутри "Офицерский состав": изменение должности вверх/вниз
+    if previous_composition == 'Офицерский состав' and composition == 'Офицерский состав' and previous_position != position:
+        prev_rank = _OFITSERSKIY_SOSTAV_POSITION_RANK.get(_map_ofitserskiy_sostav_position(previous_position), 0)
+        new_rank = _OFITSERSKIY_SOSTAV_POSITION_RANK.get(_map_ofitserskiy_sostav_position(position), 0)
         if new_rank > prev_rank:
             return es(f"🎉 Поздравляем с повышением в должности! Новая должность: **{position}**.")
         if new_rank < prev_rank:
@@ -6499,11 +6499,11 @@ async def handle_player_dm_notifications(uid: str, member, composition: str, pos
         prev_award_counts = entry.get('award_counts', {'game': {}, 'global': 0})
 
         # Одноразовая выдача всех проектных ролей и роли вылазок при вступлении
-        # в клан: «Отбор» -> «Запас». Маркер сохраняется до успешного ответа
+        # в клан: «Отбор» -> «Личный состав». Маркер сохраняется до успешного ответа
         # Discord API, поэтому временная ошибка выдачи не теряет назначение.
-        if previous_composition == 'Отбор' and composition == 'Запас':
+        if previous_composition == 'Отбор' and composition == 'Личный состав':
             entry['clan_entry_roles_pending'] = True
-        elif composition != 'Запас':
+        elif composition != 'Личный состав':
             entry.pop('clan_entry_roles_pending', None)
 
         current_actions_map = {a['id']: a for a in current_actions if a.get('id')}
@@ -6676,11 +6676,11 @@ async def sync_arma_member_state(uid: str, data: dict):
     # Резервный источник перехода — in-memory история, если постоянная запись
     # PLAYER_DM_STATE_FILE отсутствовала/ещё не была создана до этого события.
     if (previous_composition is None and runtime_previous_composition == 'Отбор'
-            and composition == 'Запас' and not onboarding_roles_pending):
+            and composition == 'Личный состав' and not onboarding_roles_pending):
         async with _player_dm_state_lock:
             state = load_json(PLAYER_DM_STATE_FILE, {})
             entry = state.setdefault(uid, {})
-            if entry.get('composition') == 'Запас':
+            if entry.get('composition') == 'Личный состав':
                 entry['clan_entry_roles_pending'] = True
                 save_json(PLAYER_DM_STATE_FILE, state)
                 onboarding_roles_pending = True
@@ -6718,14 +6718,14 @@ async def sync_arma_member_state(uid: str, data: dict):
     except Exception as e:
         print(f"⚠️ Не удалось синхронизировать роли ArmA для {member.display_name} (uid={uid}): {e}")
 
-    if onboarding_roles_pending and composition == 'Запас' and not is_expelled_by_discipline:
+    if onboarding_roles_pending and composition == 'Личный состав' and not is_expelled_by_discipline:
         async with _clan_entry_role_grant_lock:
             # Повторный watcher мог уже обработать этот переход параллельно.
             # Перед API-вызовом перечитываем pending-флаг, чтобы не слать
             # несколько одинаковых запросов на выдачу одной группы ролей.
             latest_state = load_json(PLAYER_DM_STATE_FILE, {})
             latest_entry = latest_state.get(uid, {})
-            if latest_entry.get('composition') == 'Запас' and latest_entry.get('clan_entry_roles_pending'):
+            if latest_entry.get('composition') == 'Личный состав' and latest_entry.get('clan_entry_roles_pending'):
                 if await _grant_clan_entry_optional_roles(member, uid):
                     await _clear_clan_entry_roles_pending(uid)
 
@@ -6740,7 +6740,7 @@ async def sync_arma_member_state(uid: str, data: dict):
         except Exception as e:
             print(f"⚠️ Не удалось обновить роль 'Гость ArmA' для {member.display_name} (uid={uid}): {e}")
 
-    # === Никнейм: с клантегом для "Личный состав"/"Запас", без тега для
+    # === Никнейм: с клантегом для "Личный состав"/"Офицерский состав", без тега для
     # "Отбор" (только позывной) и "Отставка" (тег снимается, остаётся
     # только позывной) — см. compute_desired_nickname().
     callsign = (data.get('callsign') or '').strip()
@@ -8752,7 +8752,7 @@ class OfficeMenuView(discord.ui.LayoutView):
                 require_clan_member=True,
                 selection_context="Самостоятельный выбор участия в клановых вылазках",
                 clan_member_required_message=es(
-                    "⛔ Выбор участия в вылазках доступен только бойцам составов «Запас» и «Личный состав» ArmA."
+                    "⛔ Выбор участия в вылазках доступен только бойцам составов «Личный состав» и «Офицерский состав» ArmA."
                 ),
             )
 
@@ -8840,7 +8840,7 @@ class OfficeMenuView(discord.ui.LayoutView):
     async def _create_event_callback(self, interaction: discord.Interaction):
         if not member_has_klan_arma_role(interaction.user):
             await interaction.response.send_message(
-                es("⛔ Создание мероприятий доступно только бойцам состава 'Запас' и выше!"),
+                es("⛔ Создание мероприятий доступно только бойцам 'Личного состава' и выше!"),
                 ephemeral=True,
             )
             return
