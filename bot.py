@@ -1539,7 +1539,7 @@ def _firebase_load_roster_sync():
             continue
         members.append(nickname)
     if skipped:
-        print(f"ℹ️ Пропущено {skipped} профилей из-за неподходящего состава (не 'Офицерский состав'/'Личный состав')")
+        print(f"ℹ️ Пропущено {skipped} профилей из-за неподходящего состава (не 'Офицерский состав'/'Личный состав')!")
     return members, created_at_map
 
 async def load_clan_members_from_firebase():
