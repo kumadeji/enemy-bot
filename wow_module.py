@@ -41,7 +41,7 @@ WOW_ROLE_IDS = {
 
 # Базовая роль World of Warcraft — доступ к направлению, а не членство в гильдии.
 # Даже после отклонения заявки или исключения игрок сохраняет её и может получить её снова.
-# Ограничение повторного доступа распространяется только на роли гильдии/рейдера/офицера.
+# Повторная подача запрещается только после исключения; отклонённую заявку можно исправить и отправить заново.
 WOW_MEMBER_ROLE_IDS = WOW_ROLE_IDS - {WOW_ACCESS_ROLE_ID}
 
 WOW_RECRUITMENT_TEXT = (
@@ -136,8 +136,11 @@ class WorldOfWarcraftModule:
                 pass
 
     def is_user_blocked(self, user_id: int) -> bool:
-        """Используется также главным меню самостоятельного выбора ролей."""
-        return str(user_id) in self.state.get("blocked_users", {})
+        """Блокирует повторное вступление только после исключения, но не после отклонения заявки."""
+        block = self.state.get("blocked_users", {}).get(str(user_id))
+        # В старых сохранениях отклонённые заявки тоже попадали в blocked_users.
+        # Такие записи больше не считаются блокировкой: повторная подача разрешена.
+        return isinstance(block, dict) and block.get("status") == "excluded"
 
     def _find_active_application(self, user_id: int) -> dict[str, Any] | None:
         candidates = [
@@ -271,7 +274,7 @@ class WorldOfWarcraftModule:
                 if self.is_user_blocked(member.id) and member_wow_roles & WOW_MEMBER_ROLE_IDS:
                     await self._remove_all_wow_roles(
                         member,
-                        "Синхронизация WoW: запрет членских ролей после отклонения/исключения",
+                        "Синхронизация WoW: запрет членских ролей после исключения",
                     )
                     continue
                 if WOW_GUILD_ROLE_ID in member_wow_roles:
@@ -293,7 +296,7 @@ class WorldOfWarcraftModule:
         member = interaction.user
         if self.is_user_blocked(member.id):
             await interaction.response.send_message(
-                "⛔ Вы больше не можете подавать заявку в гильдию ENEMY в World of Warcraft.",
+                "⛔ После исключения из гильдии ENEMY повторная подача заявки в World of Warcraft недоступна.",
                 ephemeral=True,
             )
             return
@@ -349,7 +352,7 @@ class WorldOfWarcraftModule:
             return
         if self.is_user_blocked(member.id):
             await interaction.response.send_message(
-                "⛔ Подача заявки для вашего аккаунта недоступна.", ephemeral=True
+                "⛔ После исключения повторная подача заявки недоступна.", ephemeral=True
             )
             return
         if not any(role.id == WOW_ACCESS_ROLE_ID for role in member.roles):
@@ -426,7 +429,7 @@ class WorldOfWarcraftModule:
             return
         if self.is_user_blocked(member.id):
             await interaction.response.send_message(
-                "⛔ Подача заявки для вашего аккаунта недоступна.", ephemeral=True
+                "⛔ После исключения повторная подача заявки недоступна.", ephemeral=True
             )
             return
         if not any(role.id == WOW_GUILD_ROLE_ID for role in member.roles):
@@ -466,7 +469,7 @@ class WorldOfWarcraftModule:
             return
         if self.is_user_blocked(member.id):
             await interaction.response.send_message(
-                "⛔ Подача заявки для вашего аккаунта недоступна.", ephemeral=True
+                "⛔ После исключения повторная подача заявки недоступна.", ephemeral=True
             )
             return
         if not any(role.id == WOW_GUILD_ROLE_ID for role in member.roles):
@@ -633,11 +636,14 @@ class WorldOfWarcraftModule:
                 await self._send_dm(
                     target,
                     "ℹ️ **Ваша заявка в статик ENEMY не одобрена.**\n\n"
-                    "Роль **WoW гильдия** остаётся у вас. Роль **WoW рейдер** не выдавалась.",
+                    "Роль **WoW гильдия** остаётся у вас, роль **WoW рейдер** не выдавалась. "
+                    "Вы можете исправить анкету и подать её повторно в канале набора в статик: "
+                    f"https://discord.com/channels/{target.guild.id}/{WOW_STATIC_RECRUITMENT_CHANNEL_ID}",
                 )
             await self._refresh_application_message(interaction, app_id)
             await interaction.followup.send(
-                "❌ Заявка в статик не одобрена. Роль **WoW гильдия** не затронута, роль **WoW рейдер** не выдана.",
+                "❌ Заявка в статик не одобрена. Игрок может исправить анкету и подать её повторно. "
+                "Роль **WoW гильдия** не затронута, роль **WoW рейдер** не выдана.",
                 ephemeral=True,
             )
             return
@@ -728,7 +734,7 @@ class WorldOfWarcraftModule:
             static_status_lines = {
                 "pending": "🟡 **Статус:** ожидает рассмотрения заявки в статик",
                 "accepted": "✅ **Статус:** игрок принят в статик · роль WoW рейдер выдана",
-                "rejected": "❌ **Статус:** игрок не принят в статик · роль WoW гильдия сохранена",
+                "rejected": "❌ **Статус:** заявка не одобрена · можно подать повторно",
                 "excluded": "🚫 **Статус:** игрок исключён из статика · роль WoW рейдер снята, WoW гильдия сохранена",
             }
             static_lines = [
@@ -738,7 +744,7 @@ class WorldOfWarcraftModule:
                 "",
                 static_status_lines.get(status, "**Статус:** неизвестен"),
                 "",
-                f"**1. Ваш игровой никнейм: **{self._escape_field(app.get('game_nickname', '—'))}",
+                f"**1. Ник именно так, как в игре: **{self._escape_field(app.get('game_nickname', '—'))}",
                 f"**2. Ваш класс и основной спек, офспек: **{self._escape_field(app.get('class_spec', '—'))}",
                 f"**3. Рейдовый опыт: **{self._escape_field(app.get('raid_experience', '—'))}",
                 f"**4. Подходящее время для рейдов: **{self._escape_field(app.get('availability', '—'))}",
@@ -749,7 +755,7 @@ class WorldOfWarcraftModule:
         status_lines = {
             "pending": "🟡 **Статус:** ожидает рассмотрения",
             "accepted": "✅ **Статус:** кандидат принят в гильдию",
-            "rejected": "❌ **Статус:** заявка отклонена",
+            "rejected": "❌ **Статус:** заявка отклонена · можно подать повторно",
             "excluded": "🚫 **Статус:** игрок исключён из гильдии",
         }
         lines = [
@@ -759,7 +765,7 @@ class WorldOfWarcraftModule:
             "",
             status_lines.get(status, "**Статус:** неизвестен"),
             "",
-            f"**1. Ник в игре: **{self._escape_field(app.get('game_nickname', '—'))}",
+            f"**1. Ник именно так, как в игре: **{self._escape_field(app.get('game_nickname', '—'))}",
             f"**2. Класс и специализация: **{self._escape_field(app.get('class_spec', '—'))}",
             f"**3. Профессии: **{self._escape_field(app.get('professions', '—'))}",
             f"**4. Опыт в WoW: **{self._escape_field(app.get('experience', '—'))}",
@@ -901,12 +907,20 @@ class WorldOfWarcraftModule:
                 stored_app["status"] = new_status
                 stored_app["reviewed_at"] = datetime.now(timezone.utc).isoformat()
                 stored_app["reviewed_by"] = reviewer.id
-                self.state.setdefault("blocked_users", {})[str(target_id)] = {
-                    "status": new_status,
-                    "at": datetime.now(timezone.utc).isoformat(),
-                    "by": reviewer.id,
-                    "application_id": app_id,
-                }
+                blocked_users = self.state.setdefault("blocked_users", {})
+                if new_status == "excluded":
+                    blocked_users[str(target_id)] = {
+                        "status": "excluded",
+                        "at": datetime.now(timezone.utc).isoformat(),
+                        "by": reviewer.id,
+                        "application_id": app_id,
+                    }
+                else:
+                    # Отклонение заявки не является постоянным запретом.
+                    # Не снимаем более раннюю блокировку, если игрок уже был исключён.
+                    previous_block = blocked_users.get(str(target_id))
+                    if not (isinstance(previous_block, dict) and previous_block.get("status") == "excluded"):
+                        blocked_users.pop(str(target_id), None)
                 self._save_state_sync()
 
             roles_ok = True
@@ -921,25 +935,41 @@ class WorldOfWarcraftModule:
                     "Роли WoW гильдии, рейдера и офицера более недоступны. Роль World of Warcraft сохранена, но повторно подать заявку больше нельзя."
                 )
             else:
+                recruitment_guild_id = (
+                    target.guild.id if target is not None
+                    else int(app.get("guild_id", interaction.guild_id or 0))
+                )
+                recruitment_link = (
+                    f"https://discord.com/channels/{recruitment_guild_id}/{WOW_RECRUITMENT_CHANNEL_ID}"
+                )
                 dm_text = (
                     "❌ **Ваша заявка в гильдию ENEMY в World of Warcraft отклонена.**\n\n"
-                    "Роли WoW гильдии, рейдера и офицера более недоступны. Роль World of Warcraft сохранена, но повторно подать заявку больше нельзя."
+                    "Роли **WoW гильдия**, **WoW рейдер** и **WoW офицер** не выданы. "
+                    "Базовая роль **World of Warcraft** сохранена. Отклонение не запрещает "
+                    "повторную подачу: вы можете исправить анкету и отправить её заново через "
+                    f"[канал набора WoW]({recruitment_link})."
                 )
             if target is not None:
                 await self._send_dm(target, dm_text)
             await self._refresh_application_message(interaction, app_id)
             if target is None:
-                details = "Пользователь отсутствует на сервере; запрет повторной подачи заявки сохранён."
+                details = (
+                    "Пользователь отсутствует на сервере; запрет повторной подачи заявки сохранён."
+                    if new_status == "excluded"
+                    else "Пользователь отсутствует на сервере; отклонение не блокирует повторную подачу заявки."
+                )
             elif roles_ok:
                 details = "Роли WoW гильдии, рейдера и офицера сняты; роль World of Warcraft сохранена."
             else:
                 details = "Не все дополнительные роли WoW удалось снять — проверьте иерархию ролей и права бота."
             if not nickname_ok:
                 details += " Не удалось восстановить прежний никнейм Discord."
-            await interaction.followup.send(
-                ("❌ Заявка отклонена. " if new_status == "rejected" else "🚫 Игрок исключён. ") + details,
-                ephemeral=True,
+            result_text = (
+                "❌ Заявка отклонена. Игрок может исправить анкету и подать её повторно. "
+                if new_status == "rejected"
+                else "🚫 Игрок исключён; повторная подача заявки заблокирована. "
             )
+            await interaction.followup.send(result_text + details, ephemeral=True)
             return
 
         await interaction.followup.send("Неизвестное действие.", ephemeral=True)
@@ -1080,18 +1110,18 @@ class WorldOfWarcraftModule:
         role_ids = {role.id for role in member.roles}
         if self.is_user_blocked(member.id):
             # Не снимаем и не запрещаем базовую роль World of Warcraft.
-            # После отклонения/исключения запрещены только роли гильдии, рейдера и офицера.
+            # После исключения запрещены только роли гильдии, рейдера и офицера.
             if role_ids & WOW_MEMBER_ROLE_IDS:
                 await self._remove_all_wow_roles(
                     member,
-                    "Запрет членских WoW-ролей после отклонения/исключения",
+                    "Запрет членских WoW-ролей после исключения",
                 )
             if WOW_ACCESS_ROLE_ID in role_ids:
                 await self._send_dm(
                     member,
                     "ℹ️ Базовая роль **World of Warcraft** сохранена. Её можно получать и дальше. "
-                    "Однако повторная заявка, а также роли **WoW гильдия**, **WoW рейдер** и "
-                    "**WoW офицер** после отклонения заявки/исключения недоступны.",
+                    "После исключения повторная заявка, а также роли **WoW гильдия**, "
+                    "**WoW рейдер** и **WoW офицер** недоступны.",
                 )
             return
         if WOW_GUILD_ROLE_ID in role_ids:
@@ -1127,13 +1157,13 @@ class WorldOfWarcraftModule:
             # исключена: её выдача остаётся доступной и она не снимается.
             await self._remove_all_wow_roles(
                 after,
-                "Запрет членских WoW-ролей после отклонения/исключения",
+                "Запрет членских WoW-ролей после исключения",
             )
             await self._send_dm(
                 after,
                 "✅ Базовая роль **World of Warcraft** не затронута и остаётся доступной. "
-                "После отклонения заявки/исключения нельзя повторно получить роли "
-                "**WoW гильдия**, **WoW рейдер** и **WoW офицер** или подать новую заявку.",
+                "После исключения нельзя повторно получить роли **WoW гильдия**, "
+                "**WoW рейдер** и **WoW офицер** или подать новую заявку.",
             )
             return
 
@@ -1142,7 +1172,7 @@ class WorldOfWarcraftModule:
                 await self._send_dm(
                     after,
                     "✅ Вам выдана базовая роль **World of Warcraft**. Она доступна независимо "
-                    "от решения по прежней заявке. Повторная заявка и членские роли WoW недоступны.",
+                    "от исключения. Повторная заявка и членские роли WoW недоступны.",
                 )
             elif WOW_GUILD_ROLE_ID in after_ids:
                 await self._send_dm(
@@ -1252,8 +1282,8 @@ class WoWApplicationModal(discord.ui.Modal):
         super().__init__(title="Заявка в гильдию ENEMY")
         self.module = module
         self.game_nickname = discord.ui.TextInput(
-            label="Ник в игре",
-            placeholder="Например, Thrall",
+            label="Ник именно так, как в игре",
+            placeholder="Например, Thrall Striker",
             required=True,
             max_length=26,
         )
@@ -1296,8 +1326,8 @@ class WoWStaticApplicationModal(discord.ui.Modal):
         super().__init__(title="Заявка в статик ENEMY")
         self.module = module
         self.game_nickname = discord.ui.TextInput(
-            label="Ваш игровой никнейм",
-            placeholder="Например, Thrall",
+            label="Ник именно так, как в игре",
+            placeholder="Например, Thrall Striker",
             required=True,
             max_length=26,
         )
