@@ -5187,11 +5187,18 @@ class AdminMainMenuView(discord.ui.LayoutView):
         await force_restart_bot()
 
 
-class VacationRequestView(discord.ui.View):
+class VacationRulesView(discord.ui.View):
+    """Временная кнопка под правилами, показанными в канцелярии."""
     def __init__(self):
-        super().__init__(timeout=None)
-    @discord.ui.button(label=es("🏖️ Оформить отпуск"), style=discord.ButtonStyle.primary, custom_id="vacation_request")
-    async def vacation_button(self, interaction, button):
+        # Сообщение с правилами ephemeral, поэтому view не нужно
+        # регистрировать как постоянный при запуске бота.
+        super().__init__(timeout=600)
+
+    @discord.ui.button(
+        label=es("📝 Перейти к форме оформления отпуска"),
+        style=discord.ButtonStyle.primary,
+    )
+    async def open_vacation_form(self, interaction, button):
         await interaction.response.send_modal(VacationModal())
 
 
@@ -5201,7 +5208,13 @@ class VacationApprovalView(discord.ui.View):
     def get_nickname_by_message(self, interaction):
         vacations = read_json(VACATIONS_FILE, {})
         for nickname, data in vacations.items():
-            if data.get('message_id') == interaction.message.id:
+            # Новая схема хранит заявку на утверждение отдельно от готовой
+            # публикации в канале отпусков. Fallback оставлен для старых заявок.
+            approval_message_id = data.get('approval_message_id')
+            if approval_message_id == interaction.message.id:
+                return nickname
+            if (data.get('status') == 'pending'
+                    and data.get('message_id') == interaction.message.id):
                 return nickname
         return None
     @discord.ui.button(label=es("✅ Утвердить отпуск"), style=discord.ButtonStyle.success, custom_id="vacation_approve")
@@ -8653,58 +8666,183 @@ def build_vacation_rules_embed():
     return embed
 
 
-# Известный ID уже существующего сообщения с правилами отпусков — используется
-# как fallback, ЕСЛИ ADMIN_ANCHORS_FILE ещё не содержит сохранённый message_id
-# (это сообщение было опубликовано ДО того, как якорь стал сохраняться в файл).
-# Без этой константы бот полагался ТОЛЬКО на скан последних 200 сообщений
-# канала — при активном канале отпусков (embed на каждый запрос отпуска)
-# старое сообщение быстро "выпадает" за пределы этого окна, и бот создавал
-# дубликат вместо обновления существующего.
-KNOWN_VACATION_RULES_MESSAGE_ID = 1536512525535944726
+async def ensure_vacation_channel_final_only():
+    """Удаляет старую публикацию с правилами и переносит ожидающие заявки
+    из публичного канала отпусков в админ-канал.
 
-
-async def find_or_create_vacation_rules_message(channel):
-    """Находит сообщение с правилами отпусков по сохранённому/известному ID,
-    затем по заголовку. Новое публикуется только если существующее не найдено.
+    Канал VACATION_CHANNEL_ID содержит все публикации отпусков:
+    ожидающие утверждения и уже утверждённые. Отдельный админ-канал
+    для отпусков не используется.
     """
+    vacation_channel = await client.fetch_channel(VACATION_CHANNEL_ID)
+    # Заявки на утверждение тоже публикуются здесь же. Отдельного
+    # админского канала для отпусков нет и не используется.
+    admin_channel = vacation_channel
+
+    # Удаляем старое якорное сообщение с правилами по сохранённому/известному
+    # ID, а также возможные дубликаты, обнаруженные в недавней истории.
     anchors = load_json(ADMIN_ANCHORS_FILE, {})
-    message = await _find_persistent_bot_message(
-        channel,
-        saved_message_ids=(anchors.get('vacation_rules_message_id'),),
-        fallback_message_ids=(KNOWN_VACATION_RULES_MESSAGE_ID,),
-        legacy_titles=(es("🏖️ Оформление отпусков"),),
-        history_limit=300,
-    )
+    candidate_ids = {
+        int(value) for value in (
+            anchors.get('vacation_rules_message_id'),
+            1536512525535944726,
+        ) if str(value or '').isdigit()
+    }
+    legacy_messages = {}
+    for message_id in candidate_ids:
+        try:
+            message = await vacation_channel.fetch_message(message_id)
+            if client.user and message.author.id == client.user.id:
+                legacy_messages[message.id] = message
+        except discord.NotFound:
+            pass
+        except Exception as e:
+            print(f"⚠️ Не удалось проверить старое сообщение с правилами отпусков: {e}")
 
-    if message is None:
-        message = await channel.send(
-            embed=build_vacation_rules_embed(),
-            view=VacationRequestView(),
-        )
-
-    anchors['vacation_rules_message_id'] = message.id
-    save_json(ADMIN_ANCHORS_FILE, anchors)
-    return message
-
-
-async def ensure_vacation_rules_message():
-    """Находит (или создаёт при первом запуске) сообщение с правилами
-    отпусков — вызывается при старте бота, аналогично якорным сообщениям
-    админ-канала."""
-    channel = await client.fetch_channel(VACATION_CHANNEL_ID)
-    message = await find_or_create_vacation_rules_message(channel)
     try:
-        await message.edit(embed=build_vacation_rules_embed(), view=VacationRequestView())
+        async for message in vacation_channel.history(limit=500):
+            if not client.user or message.author.id != client.user.id:
+                continue
+            has_rules_title = any(
+                (embed.title or '') == es("🏖️ Оформление отпусков")
+                for embed in message.embeds
+            )
+            has_legacy_button = _message_has_component_custom_id(message, "vacation_request")
+            if has_rules_title or has_legacy_button:
+                legacy_messages[message.id] = message
     except Exception as e:
-        print(f"⚠️ Не удалось обновить сообщение с правилами отпусков: {e}")
+        print(f"⚠️ Не удалось просканировать историю канала отпусков для удаления старых правил: {e}")
 
+    for message in legacy_messages.values():
+        try:
+            await message.delete()
+            print(f"🧹 Удалено старое сообщение с правилами отпусков (ID: {message.id}).")
+        except discord.NotFound:
+            pass
+        except Exception as e:
+            print(f"⚠️ Не удалось удалить старое сообщение с правилами отпусков ({message.id}): {e}")
 
-# Прямая ссылка на якорное сообщение с правилами отпусков и кнопкой
-# "Оформить отпуск" (VACATION_CHANNEL_ID). Если сообщение будет пересоздано,
-# ID в ссылке потребуется обновить.
-VACATION_RULES_MESSAGE_LINK = (
-    f"https://discord.com/channels/734494109032513699/{VACATION_CHANNEL_ID}/1536512525535944726"
-)
+    if anchors.pop('vacation_rules_message_id', None) is not None:
+        save_json(ADMIN_ANCHORS_FILE, anchors)
+
+    # Все pending-заявки должны находиться в канале отпусков.
+    # Старые заявки из другого канала переносим сюда; новые сразу создаются здесь.
+    vacations = load_json(VACATIONS_FILE, {})
+    for nickname, data in list(vacations.items()):
+        # Старые отклонённые заявки тоже не должны оставаться в публичном
+        # канале отпусков: это история рассмотрения, а не готовый отпуск.
+        if data.get('status') == 'rejected':
+            if data.get('channel_id') == VACATION_CHANNEL_ID and data.get('message_id'):
+                try:
+                    old_channel = await client.fetch_channel(data['channel_id'])
+                    old_message = await old_channel.fetch_message(data['message_id'])
+                    await old_message.delete()
+                except Exception:
+                    pass
+                async with _vacations_write_lock:
+                    fresh_vacations = load_json(VACATIONS_FILE, {})
+                    fresh = fresh_vacations.get(nickname)
+                    if fresh and fresh.get('status') == 'rejected':
+                        fresh['message_id'] = None
+                        fresh['channel_id'] = None
+                        save_json(VACATIONS_FILE, fresh_vacations)
+            continue
+        if data.get('status') != 'pending':
+            continue
+
+        approval_channel_id = data.get('approval_channel_id')
+        approval_message_id = data.get('approval_message_id')
+        if approval_channel_id == admin_channel.id and approval_message_id:
+            continue
+
+        old_channel_id = data.get('channel_id')
+        old_message_id = data.get('message_id')
+        old_message = None
+        if old_channel_id and old_message_id:
+            try:
+                old_channel = await client.fetch_channel(old_channel_id)
+                old_message = await old_channel.fetch_message(old_message_id)
+            except Exception:
+                old_message = None
+
+        try:
+            if old_message and old_message.embeds:
+                pending_embed = old_message.embeds[0].copy()
+            else:
+                pending_embed = discord.Embed(
+                    title=es("🏖️ Отпуск требует утверждения"),
+                    description=f"**{nickname}** запросил отпуск",
+                    color=discord.Color.orange(),
+                )
+                pending_embed.add_field(
+                    name=es("📅 Период"),
+                    value=format_vacation_period(data['start'], data['end']),
+                    inline=False,
+                )
+                pending_embed.add_field(
+                    name=es("📝 Причина"),
+                    value=discord.utils.escape_markdown(data.get('reason', '—')),
+                    inline=False,
+                )
+                pending_embed.add_field(
+                    name=es("👤 Запросил"),
+                    value=data.get('requested_by', nickname),
+                    inline=False,
+                )
+                pending_embed.add_field(
+                    name=es("ℹ️ Статус"),
+                    value="Ожидает утверждения комбата",
+                    inline=False,
+                )
+                pending_embed.set_footer(text="Комбат или заместитель: утвердите или отклоните отпуск")
+
+            new_message = await admin_channel.send(
+                embed=pending_embed,
+                view=VacationApprovalView(),
+            )
+            new_thread = await new_message.create_thread(
+                name=f"💬 Утверждение отпуска - {nickname}"[:100]
+            )
+
+            async with _vacations_write_lock:
+                fresh_vacations = load_json(VACATIONS_FILE, {})
+                fresh = fresh_vacations.get(nickname)
+                if fresh and fresh.get('status') == 'pending':
+                    fresh['approval_message_id'] = new_message.id
+                    fresh['approval_channel_id'] = admin_channel.id
+                    fresh['message_id'] = None
+                    fresh['channel_id'] = None
+                    fresh['thread_id'] = new_thread.id
+                    save_json(VACATIONS_FILE, fresh_vacations)
+
+            if old_message:
+                try:
+                    await old_message.delete()
+                except Exception:
+                    pass
+            if old_channel_id and old_channel_id != admin_channel.id:
+                old_thread_id = data.get('thread_id')
+                if old_thread_id:
+                    try:
+                        old_thread = await client.fetch_channel(old_thread_id)
+                        await old_thread.delete()
+                    except Exception:
+                        pass
+
+            guild = getattr(admin_channel, 'guild', None)
+            mentions = get_leadership_mentions(guild, 'kombat_arma', 'zam_kombat_arma') if guild else ''
+            if mentions:
+                roles = [guild.get_role(ROLE_IDS[key]) for key in ('kombat_arma', 'zam_kombat_arma')]
+                roles = [role for role in roles if role]
+                await new_thread.send(
+                    f"{mentions}\n\n" + es(f"Новый запрос на отпуск от **{nickname}**. Рассмотрите заявку в сообщении выше."),
+                    allowed_mentions=discord.AllowedMentions(roles=roles, users=False, everyone=False),
+                )
+            else:
+                await new_thread.send(es(f"Новый запрос на отпуск от **{nickname}**. Рассмотрите заявку в сообщении выше."))
+            print(f"📥 Ожидающая заявка на отпуск {nickname} перенесена в админ-канал.")
+        except Exception as e:
+            print(f"⚠️ Не удалось перенести ожидающую заявку на отпуск {nickname}: {e}")
 
 
 class OfficeMenuView(discord.ui.LayoutView):
@@ -8818,8 +8956,8 @@ class OfficeMenuView(discord.ui.LayoutView):
         self.add_item(discord.ui.Container(
             discord.ui.TextDisplay(
                 "### Оформление отпуска\n"
-                "Вы можете оформить отпуск в специальном канале. Нажмите, чтобы перейти "
-                "к правилам и форме подачи заявки."
+                "Нажмите кнопку, чтобы ознакомиться с правилами и открыть форму оформления "
+                "отпуска прямо в канцелярии."
             ),
             discord.ui.ActionRow(vacation_btn),
             accent_color=accent,
@@ -8837,7 +8975,8 @@ class OfficeMenuView(discord.ui.LayoutView):
 
     async def _vacation_link_callback(self, interaction: discord.Interaction):
         await interaction.response.send_message(
-            es(f"🏖️ Оформить отпуск можно здесь: {VACATION_RULES_MESSAGE_LINK}"),
+            embed=build_vacation_rules_embed(),
+            view=VacationRulesView(),
             ephemeral=True,
         )
 
@@ -8895,6 +9034,15 @@ async def ensure_office_message():
 
 
 async def handle_vacation_request(interaction, nickname, start_str, end_str, reason, by_admin):
+    # Самостоятельное оформление доступно только из канцелярии. Административная
+    # форма принудительного отпуска остаётся отдельной командной функцией.
+    if not by_admin and interaction.channel_id != OFFICE_PANEL_CHANNEL_ID:
+        await interaction.response.send_message(
+            es(f"⛔ Оформление отпуска доступно только через канцелярию: <#{OFFICE_PANEL_CHANNEL_ID}>."),
+            ephemeral=True,
+        )
+        return
+
     # Сразу подтверждаем interaction, ДО любых сетевых вызовов (поиск участника,
     # отправка embed, создание ветки) — иначе при их суммарной задержке свыше
     # 3 секунд исходная interaction "протухает" даже до финального ответа.
@@ -8928,7 +9076,7 @@ async def handle_vacation_request(interaction, nickname, start_str, end_str, rea
         # записи буквально).
         nickname = member.display_name
         vacations = load_json(VACATIONS_FILE, {})
-        if nickname in vacations and vacations[nickname].get('status') in ['active', 'pending']:
+        if nickname in vacations and vacations[nickname].get('status') in ['active', 'pending', 'approving']:
             await interaction.followup.send(f"⚠️ У {nickname} уже есть отпуск!", ephemeral=True)
             return
         initial_status = 'active' if by_admin else 'pending'
@@ -8938,10 +9086,15 @@ async def handle_vacation_request(interaction, nickname, start_str, end_str, rea
             'reason': reason,
             'requested_at': datetime.now(MSK).isoformat(),
             'status': initial_status,
+            # message_id/channel_id — только готовая публикация в канале отпусков.
+            # Заявка на утверждение хранится отдельно в approval_message_id/channel_id.
             'message_id': None,
             'channel_id': None,
+            'approval_message_id': None,
+            'approval_channel_id': None,
             'thread_id': None,
             'created_by': interaction.user.display_name if by_admin else 'Сам боец',
+            'requested_by': interaction.user.display_name,
             'by_admin': by_admin
         }
         if by_admin:
@@ -8955,7 +9108,7 @@ async def handle_vacation_request(interaction, nickname, start_str, end_str, rea
         duplicate = False
         async with _vacations_write_lock:
             vacations = load_json(VACATIONS_FILE, {})
-            if nickname in vacations and vacations[nickname].get('status') in ['active', 'pending']:
+            if nickname in vacations and vacations[nickname].get('status') in ['active', 'pending', 'approving']:
                 duplicate = True
             else:
                 # Прежняя запись этого бойца не удаляется, а переносится в
@@ -8984,6 +9137,8 @@ async def handle_vacation_request(interaction, nickname, start_str, end_str, rea
             return
 
 
+        # Все отпуска и заявки на их утверждение публикуются в одном
+        # канале. Разделение на pending/active остаётся только в данных.
         channel = await client.fetch_channel(VACATION_CHANNEL_ID)
 
         if by_admin:
@@ -9044,37 +9199,30 @@ async def handle_vacation_request(interaction, nickname, start_str, end_str, rea
             return
         async with _vacations_write_lock:
             vacations = load_json(VACATIONS_FILE, {})
-            if nickname in vacations:
-                vacations[nickname]['message_id'] = message.id
-                vacations[nickname]['channel_id'] = channel.id
+            if nickname in vacations and vacations[nickname].get('status') == 'pending':
+                vacations[nickname]['approval_message_id'] = message.id
+                vacations[nickname]['approval_channel_id'] = channel.id
                 save_json(VACATIONS_FILE, vacations)
         try:
-            thread = await message.create_thread(name=f"💬 Утверждение отпуска - {nickname}")
+            thread = await message.create_thread(name=f"💬 Утверждение отпуска - {nickname}"[:100])
             guild = channel.guild
             mention_block = get_leadership_mentions(guild, 'kombat_arma', 'zam_kombat_arma')
-            vacation_mention = f"<#{VACATION_CHANNEL_ID}>"
-            # Явно разрешаем упоминание именно этих двух ролей руководства —
-            # глобальный клиентский AllowedMentions(roles=False) иначе тихо
-            # гасил бы реальный пинг, оставляя видимым только текст <@&ID>
-            # без фактического уведомления комбата/заместителей.
             leadership_role_ids = [ROLE_IDS['kombat_arma'], ROLE_IDS['zam_kombat_arma']]
             leadership_roles = [guild.get_role(rid) for rid in leadership_role_ids]
             leadership_roles = [r for r in leadership_roles if r]
-            allowed = discord.AllowedMentions(roles=leadership_roles, users=True, everyone=False)
+            allowed = discord.AllowedMentions(roles=leadership_roles, users=False, everyone=False)
+            notification = es(f"Новый запрос на отпуск от **{nickname}**. Рассмотрите заявку в сообщении выше.")
             if mention_block:
-                await thread.send(
-                    f"{mention_block}\n\n" + es(f"Новый запрос на отпуск от **{nickname}**! Перейдите в канал {vacation_mention} и рассмотрите рапорт."),
-                    allowed_mentions=allowed
-                )
+                await thread.send(f"{mention_block}\n\n" + notification, allowed_mentions=allowed)
             else:
-                await thread.send(es(f"Новый запрос на отпуск от **{nickname}**! Перейдите в канал {vacation_mention}."))
+                await thread.send(notification)
             async with _vacations_write_lock:
                 fresh_vacations = load_json(VACATIONS_FILE, {})
-                if nickname in fresh_vacations:
+                if nickname in fresh_vacations and fresh_vacations[nickname].get('status') == 'pending':
                     fresh_vacations[nickname]['thread_id'] = thread.id
                     save_json(VACATIONS_FILE, fresh_vacations)
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"⚠️ Не удалось создать ветку для утверждения отпуска {nickname}: {e}")
         await interaction.followup.send(es("✅ Запрос на отпуск отправлен!"), ephemeral=True)
     except Exception as e:
         try:
@@ -9093,10 +9241,9 @@ async def approve_vacation(interaction, nickname):
     if vacation.get('status') != 'pending':
         await interaction.followup.send(es("⚠️ Отпуск уже обработан!"), ephemeral=True)
         return
-    # Между первым load_json() в начале функции и этим моментом не было
-    # await'ов, но параллельный approve/reject того же отпуска ДВУМЯ
-    # администраторами одновременно возможен — перечитываем свежий снимок
-    # под локом и повторно проверяем статус ПРЯМО ПЕРЕД записью.
+
+    # Сначала временно резервируем заявку, чтобы два администратора не создали
+    # две публичные записи. При ошибке публикации вернём её в pending.
     already_handled = False
     async with _vacations_write_lock:
         fresh_vacations = load_json(VACATIONS_FILE, {})
@@ -9104,37 +9251,95 @@ async def approve_vacation(interaction, nickname):
         if fresh_vacation is None or fresh_vacation.get('status') != 'pending':
             already_handled = True
         else:
-            fresh_vacation['status'] = 'active'
+            fresh_vacation['status'] = 'approving'
             fresh_vacation['approved_at'] = datetime.now(MSK).isoformat()
             fresh_vacation['approved_by'] = interaction.user.display_name
             save_json(VACATIONS_FILE, fresh_vacations)
-            vacation = fresh_vacation
-    # Ответ — ВНЕ лока: иначе он удерживается всё время сетевого вызова
+            vacation = dict(fresh_vacation)
     if already_handled:
         await interaction.followup.send(es("⚠️ Отпуск уже обработан!"), ephemeral=True)
         return
+
+    approval_channel_id = vacation.get('approval_channel_id') or vacation.get('channel_id')
+    approval_message_id = vacation.get('approval_message_id') or vacation.get('message_id')
+    try:
+        approval_channel = await client.fetch_channel(approval_channel_id)
+        approval_message = await approval_channel.fetch_message(approval_message_id)
+        if not approval_message.embeds:
+            raise RuntimeError("В сообщении заявки отсутствует embed")
+
+        approved_embed = approval_message.embeds[0].copy()
+        approved_embed.color = discord.Color.green()
+        approved_embed.title = es("🏖️ Отпуск утверждён")
+        approved_embed.description = f"**{nickname}** взял отпуск"
+        for i, field in enumerate(approved_embed.fields):
+            if field.name == FIELD_PERIOD:
+                approved_embed.set_field_at(
+                    i, name=FIELD_PERIOD,
+                    value=format_vacation_period(vacation['start'], vacation['end']), inline=False
+                )
+            elif field.name == FIELD_STATUS:
+                approved_embed.set_field_at(i, name=FIELD_STATUS, value="Утверждён и активен", inline=False)
+        if not any(field.name == FIELD_APPROVED_BY for field in approved_embed.fields):
+            approved_embed.add_field(name=FIELD_APPROVED_BY, value=interaction.user.display_name, inline=False)
+        approved_embed.set_footer(text="Во время отпуска вам не нужно отмечаться в расписании мероприятий")
+
+        # В публичный канал отправляется только уже утверждённый отпуск.
+        public_channel = await client.fetch_channel(VACATION_CHANNEL_ID)
+        public_message = await public_channel.send(
+            embed=approved_embed,
+            view=VacationMessageView(),
+        )
+    except Exception as e:
+        async with _vacations_write_lock:
+            fresh_vacations = load_json(VACATIONS_FILE, {})
+            fresh = fresh_vacations.get(nickname)
+            if fresh and fresh.get('status') == 'approving' and fresh.get('start') == vacation.get('start'):
+                fresh['status'] = 'pending'
+                fresh.pop('approved_at', None)
+                fresh.pop('approved_by', None)
+                save_json(VACATIONS_FILE, fresh_vacations)
+        await interaction.followup.send(
+            es(f"❌ Не удалось опубликовать утверждённый отпуск в канале отпусков. Заявка оставлена ожидающей утверждения. Ошибка: {e}"),
+            ephemeral=True,
+        )
+        return
+
+    async with _vacations_write_lock:
+        fresh_vacations = load_json(VACATIONS_FILE, {})
+        fresh = fresh_vacations.get(nickname)
+        if fresh is None or fresh.get('status') != 'approving' or fresh.get('start') != vacation.get('start'):
+            # Публикация уже создана; не теряем её ID, даже если запись была
+            # изменена параллельно (например, ручным вмешательством).
+            if fresh is not None:
+                fresh['message_id'] = public_message.id
+                fresh['channel_id'] = public_channel.id
+                save_json(VACATIONS_FILE, fresh_vacations)
+        else:
+            fresh['status'] = 'active'
+            fresh['message_id'] = public_message.id
+            fresh['channel_id'] = public_channel.id
+            fresh['approval_message_id'] = approval_message.id
+            fresh['approval_channel_id'] = approval_channel.id
+            save_json(VACATIONS_FILE, fresh_vacations)
+            vacation = dict(fresh)
+
+    # Закрываем кнопки на исходной заявке и отмечаем результат.
+    # Если это ещё старая заявка, оставшаяся в публичном канале (например,
+    # бот был недоступен во время миграции), удаляем её: там остаётся только
+    # новая готовая публикация.
+    try:
+        if approval_channel.id == VACATION_CHANNEL_ID:
+            await approval_message.delete()
+        else:
+            approved_embed.description = f"Заявка на отпуск **{nickname}** утверждена"
+            await approval_message.edit(embed=approved_embed, view=None)
+    except Exception as e:
+        print(f"⚠️ Не удалось обновить сообщение заявки об утверждении отпуска {nickname}: {e}")
+
     member = await find_member_by_nickname(nickname)
     if member:
         await update_vacation_role(member, True)
-    try:
-        channel = await client.fetch_channel(vacation['channel_id'])
-        message = await channel.fetch_message(vacation['message_id'])
-        if message.embeds:
-            embed = message.embeds[0]
-            embed.color = discord.Color.green()
-            embed.title = es("🏖️ Отпуск утверждён")
-            embed.description = f"Отпуск для **{nickname}**" if vacation.get('by_admin') else f"**{nickname}** взял отпуск"
-            # ВАЖНО: без break, чтобы обновлялись ОБА поля (и Период, и Статус)
-            for i, field in enumerate(embed.fields):
-                if field.name == FIELD_PERIOD:
-                    embed.set_field_at(i, name=FIELD_PERIOD, value=format_vacation_period(vacation['start'], vacation['end']), inline=False)
-                elif field.name == FIELD_STATUS:
-                    embed.set_field_at(i, name=FIELD_STATUS, value="Утверждён и активен", inline=False)
-            embed.add_field(name=FIELD_APPROVED_BY, value=interaction.user.display_name, inline=False)
-            embed.set_footer(text="Во время отпуска вам не нужно отмечаться в расписании мероприятий")
-            await message.edit(embed=embed, view=VacationMessageView())
-    except Exception:
-        pass
     await refresh_event_embeds_overlapping_period(vacation['start'], vacation['end'])
     await refresh_all_active_event_embeds()
     await try_dm_member(
@@ -9142,7 +9347,7 @@ async def approve_vacation(interaction, nickname):
         es("✅ Ваш отпуск утверждён командованием:\n\n") + format_vacation_period(vacation['start'], vacation['end']),
         context="утверждение отпуска"
     )
-    await interaction.followup.send(f"✅ Отпуск {nickname} утверждён!", ephemeral=True)
+    await interaction.followup.send(f"✅ Отпуск {nickname} утверждён и опубликован в канале отпусков!", ephemeral=True)
 
 
 async def reject_vacation(interaction, nickname):
@@ -9175,8 +9380,10 @@ async def reject_vacation(interaction, nickname):
         await interaction.followup.send(es("⚠️ Отпуск уже обработан!"), ephemeral=True)
         return
     try:
-        channel = await client.fetch_channel(vacation['channel_id'])
-        message = await channel.fetch_message(vacation['message_id'])
+        channel_id = vacation.get('approval_channel_id') or vacation.get('channel_id')
+        message_id = vacation.get('approval_message_id') or vacation.get('message_id')
+        channel = await client.fetch_channel(channel_id)
+        message = await channel.fetch_message(message_id)
         if message.embeds:
             embed = message.embeds[0]
             embed.color = discord.Color.red()
@@ -9188,7 +9395,19 @@ async def reject_vacation(interaction, nickname):
                     break
             embed.add_field(name=FIELD_REJECTED_BY, value=interaction.user.display_name, inline=False)
             embed.set_footer(text="Отпуск аннулирован.")
-            await message.edit(embed=embed, view=None)
+            if channel.id == VACATION_CHANNEL_ID:
+                await message.delete()
+                async with _vacations_write_lock:
+                    fresh_vacations = load_json(VACATIONS_FILE, {})
+                    fresh = fresh_vacations.get(nickname)
+                    if fresh and fresh.get('status') == 'rejected':
+                        fresh['message_id'] = None
+                        fresh['channel_id'] = None
+                        fresh['approval_message_id'] = None
+                        fresh['approval_channel_id'] = None
+                        save_json(VACATIONS_FILE, fresh_vacations)
+            else:
+                await message.edit(embed=embed, view=None)
     except Exception:
         pass
     member = await find_member_by_nickname(nickname)
@@ -9457,7 +9676,13 @@ async def refresh_vacation_period_fields():
     for nickname, data in vacations.items():
         if data.get('status') not in ('active', 'pending'):
             continue
-        if not data.get('message_id') or not data.get('channel_id'):
+        if data.get('status') == 'pending':
+            target_message_id = data.get('approval_message_id') or data.get('message_id')
+            target_channel_id = data.get('approval_channel_id') or data.get('channel_id')
+        else:
+            target_message_id = data.get('message_id')
+            target_channel_id = data.get('channel_id')
+        if not target_message_id or not target_channel_id:
             continue
         try:
             phase = _vacation_phase(data['start'], data['end'], now)
@@ -9466,8 +9691,8 @@ async def refresh_vacation_period_fields():
         if data.get('rendered_period_phase') == phase:
             continue
         try:
-            channel = await client.fetch_channel(data['channel_id'])
-            message = await channel.fetch_message(data['message_id'])
+            channel = await client.fetch_channel(target_channel_id)
+            message = await channel.fetch_message(target_message_id)
             if message.embeds:
                 embed = message.embeds[0]
                 for i, field in enumerate(embed.fields):
@@ -9537,8 +9762,14 @@ async def handle_event_response(interaction, event_id, response_type):
     current_date = datetime.now(MSK)
     event_start = datetime.fromtimestamp(event['start_time'], MSK)
     event_end = datetime.fromtimestamp(event['end_time'], MSK)
-    if current_date > event_end:
+    if current_date >= event_end:
         await interaction.followup.send(es("⛔ Мероприятие уже завершено. Отметки больше не принимаются!"), ephemeral=True)
+        return
+    if current_date >= event_start:
+        await interaction.followup.send(
+            es("⛔ Мероприятие уже началось. Изменять отметки можно только до его начала!"),
+            ephemeral=True
+        )
         return
 
     # === Запрет на участие, если бойца нет в списке клана (только в режиме Firebase) ===
@@ -9577,6 +9808,25 @@ async def handle_event_response(interaction, event_id, response_type):
         if fresh_event.get('status', 'active') != 'active':
             await interaction.followup.send(es("⛔ Мероприятие отменено или уже завершено. Отметки не принимаются!"), ephemeral=True)
             return
+
+        # Повторно проверяем временные границы уже под локом и по свежим данным:
+        # за время асинхронных проверок выше мероприятие могло начаться или закончиться.
+        fresh_now = datetime.now(MSK)
+        fresh_start = datetime.fromtimestamp(fresh_event['start_time'], MSK)
+        fresh_end = datetime.fromtimestamp(fresh_event['end_time'], MSK)
+        if fresh_now >= fresh_end:
+            await interaction.followup.send(
+                es("⛔ Мероприятие уже завершено. Отметки больше не принимаются!"),
+                ephemeral=True
+            )
+            return
+        if fresh_now >= fresh_start:
+            await interaction.followup.send(
+                es("⛔ Мероприятие уже началось. Изменять отметки можно только до его начала!"),
+                ephemeral=True
+            )
+            return
+
         fresh_event.setdefault('accepted', {})
         fresh_event.setdefault('declined', {})
         fresh_event.setdefault('mark_times', {})
@@ -10785,8 +11035,7 @@ async def reload_vacations_from_firebase() -> bool:
 async def update_all_templates():
     """Обновляет шаблоны всех сообщений бота:
     - все сообщения мероприятий
-    - все сообщения отпусков (и активные, и завершённые, и отклонённые)
-    - правила отпусков в канале отпусков
+    - все сообщения отпусков (готовые публикации и заявки на утверждение)
     - оформление трёх якорных сообщений админ-канала
     """
     # Сначала подтягиваем актуальные отпуска из Firebase: события ниже
@@ -10992,12 +11241,18 @@ async def update_all_templates():
         except Exception as e:
             print(f"⚠️ Не удалось синхронизировать роль отпуска для {nickname}: {e}")
 
-        if not data.get('message_id') or not data.get('channel_id'):
+        if data.get('status') in ('pending', 'rejected'):
+            target_message_id = data.get('approval_message_id') or data.get('message_id')
+            target_channel_id = data.get('approval_channel_id') or data.get('channel_id')
+        else:
+            target_message_id = data.get('message_id')
+            target_channel_id = data.get('channel_id')
+        if not target_message_id or not target_channel_id:
             continue
         
         try:
-            channel = await client.fetch_channel(data['channel_id'])
-            message = await channel.fetch_message(data['message_id'])
+            channel = await client.fetch_channel(target_channel_id)
+            message = await channel.fetch_message(target_message_id)
             
             if not message.embeds:
                 continue
@@ -11083,17 +11338,7 @@ async def update_all_templates():
             vac_errors += 1
 
     
-    # === 3. ОБНОВЛЕНИЕ ПРАВИЛ ОТПУСКОВ ===
-    try:
-        channel = await client.fetch_channel(VACATION_CHANNEL_ID)
-        message = await find_or_create_vacation_rules_message(channel)
-        await message.edit(embed=build_vacation_rules_embed(), view=VacationRequestView())
-        vac_updated += 1
-    except Exception as e:
-        print(f"❌ Ошибка обновления правил отпусков: {e}")
-        vac_errors += 1
-    
-    # === 4. РЕСИНХРОНИЗАЦИЯ АНКЕТ (перерисовка embed'а свежими данными профиля) ===
+    # === 3. РЕСИНХРОНИЗАЦИЯ АНКЕТ (перерисовка embed'а свежими данными профиля) ===
     # Живой watcher (handle_profile_modified_watch) обновляет анкету ТОЛЬКО
     # когда сам профиль реально меняется на сайте — если поменялось только
     # оформление embed'а в коде бота (например, добавилось новое поле вроде
@@ -11772,7 +12017,6 @@ async def on_ready():
     
     client.add_view(AdminMainMenuView())
     client.add_view(TechnicalWarningPanelView())
-    client.add_view(VacationRequestView())
     client.add_view(VacationApprovalView())
     client.add_view(VacationMessageView())
     client.add_view(ServerIntroLayoutView())
@@ -11797,9 +12041,9 @@ async def on_ready():
     except Exception as e:
         print(f"⚠️ Не удалось опубликовать сообщение выбора гостевых ролей: {e}")
     try:
-        await ensure_vacation_rules_message()
+        await ensure_vacation_channel_final_only()
     except Exception as e:
-        print(f"⚠️ Не удалось опубликовать/найти сообщение с правилами отпусков: {e}")
+        print(f"⚠️ Не удалось очистить канал отпусков/перенести ожидающие заявки: {e}")
     try:
         await ensure_office_message()
     except Exception as e:
