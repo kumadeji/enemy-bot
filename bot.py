@@ -4319,7 +4319,7 @@ class IgnoringCommandButtonView(discord.ui.View):
             save_json(CHECK_MESSAGES_FILE, fresh)
 
 
-class VacationModal(discord.ui.Modal, title=es("🏖️ Оформление отпуска")):
+class VacationModal(discord.ui.Modal, title=es("🏖️ Рапорт на отпуск")):
     start_date = discord.ui.TextInput(label="Дата начала (ДД.ММ.ГГГГ)", placeholder="15.08.2026", required=True, max_length=10)
     end_date = discord.ui.TextInput(label="Дата окончания (ДД.ММ.ГГГГ)", placeholder="22.08.2026", required=True, max_length=10)
     reason = discord.ui.TextInput(label="Причина отпуска", style=discord.TextStyle.paragraph, required=True, max_length=500)
@@ -5195,7 +5195,7 @@ class VacationRulesView(discord.ui.View):
         super().__init__(timeout=600)
 
     @discord.ui.button(
-        label=es("📝 Перейти к форме оформления отпуска"),
+        label=es("📝 Перейти к форме рапорта на отпуск"),
         style=discord.ButtonStyle.primary,
     )
     async def open_vacation_form(self, interaction, button):
@@ -8661,8 +8661,8 @@ async def finalize_attendance(interaction, wizard):
 # ============== ФУНКЦИИ ОТПУСКОВ ==============
 
 def build_vacation_rules_embed():
-    embed = discord.Embed(title=es("🏖️ Оформление отпусков"), description=VACATION_RULES, color=discord.Color.green())
-    embed.set_footer(text="Нажмите кнопку ниже, чтобы оформить отпуск")
+    embed = discord.Embed(title=es("🏖️ Рапорт на отпуск"), description=VACATION_RULES, color=discord.Color.green())
+    embed.set_footer(text="Нажмите кнопку ниже, чтобы оформить рапорт на отпуск")
     return embed
 
 
@@ -8910,7 +8910,7 @@ class OfficeMenuView(discord.ui.LayoutView):
         ]
 
         vacation_btn = discord.ui.Button(
-            label=es("🏖️ Оформить отпуск"),
+            label=es("🏖️ Рапорт на отпуск"),
             style=discord.ButtonStyle.primary,
             custom_id="office_vacation_link",
         )
@@ -8955,9 +8955,9 @@ class OfficeMenuView(discord.ui.LayoutView):
         ))
         self.add_item(discord.ui.Container(
             discord.ui.TextDisplay(
-                "### Оформление отпуска\n"
-                "Нажмите кнопку, чтобы ознакомиться с правилами и открыть форму оформления "
-                "отпуска прямо в канцелярии."
+                "### Рапорт на отпуск\n"
+                "Нажмите кнопку, чтобы ознакомиться с правилами и открыть форму рапорта на "
+                "отпуск прямо в канцелярии."
             ),
             discord.ui.ActionRow(vacation_btn),
             accent_color=accent,
@@ -9038,7 +9038,7 @@ async def handle_vacation_request(interaction, nickname, start_str, end_str, rea
     # форма принудительного отпуска остаётся отдельной командной функцией.
     if not by_admin and interaction.channel_id != OFFICE_PANEL_CHANNEL_ID:
         await interaction.response.send_message(
-            es(f"⛔ Оформление отпуска доступно только через канцелярию: <#{OFFICE_PANEL_CHANNEL_ID}>."),
+            es(f"⛔ Оформление рапорта доступно только через канцелярию: <#{OFFICE_PANEL_CHANNEL_ID}>."),
             ephemeral=True,
         )
         return
