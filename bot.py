@@ -1908,9 +1908,17 @@ async def compute_expected_squad_commanders() -> dict:
         vacation_set = build_vacation_set_for_date(vacations, event_start_dt)
 
         selected = []
+        # VERTO_KOL не назначается ни основным КО, ни заместителем
+        # на мероприятия, которые проходят не в субботу. В субботу
+        # ограничение не действует. Дата проверяется по часовому поясу MSK.
+        is_saturday_event = event_start_dt.weekday() == 5
+        restricted_commander_nickname = f"{CLAN_TAG}VERTO_KOL".strip().casefold()
+
         # Проходим очередь, пока не найдём двух подходящих бойцов.
         for nickname in list(local_queue):
             if nickname in selected or nickname not in accepted:
+                continue
+            if nickname.strip().casefold() == restricted_commander_nickname and not is_saturday_event:
                 continue
             if nickname.strip().lower() in vacation_set:
                 continue
@@ -10833,15 +10841,35 @@ async def build_event_embed(event_id: str) -> discord.Embed:
         creator_value = creator_member.mention if creator_member else f"<@{creator_id}>"
         embed.add_field(name=es("🪖 Ответственный за мероприятие"), value=creator_value, inline=False)
 
-    # === ОЖИДАЕМЫЙ КОМАНДИР И ЕГО ЗАМЕСТИТЕЛЬ (только ротационные типы) ===
+    # === ОЖИДАЕМЫЙ КОМАНДИР ОТДЕЛЕНИЯ (только ротационные типы) ===
     if status == 'active' and event_has_expected_commander(event):
         expected_commanders = await compute_expected_squad_commanders()
         expected_pair = expected_commanders.get(event_id, [])
-        commander_value = expected_pair[0] if expected_pair else "Не определён"
-        deputy_value = expected_pair[1] if len(expected_pair) > 1 else "Не определён"
+
+        # Всегда показываем две позиции с фиксированными подписями.
+        # Количество матчей/отделений на подписи не влияет.
+        first_role_label = "основной КО / КО отделения #1"
+        second_role_label = "заместитель / КО отделения #2"
+
+        async def format_expected_commander(nickname, role_label):
+            if not nickname:
+                return f"Не определён ({role_label})"
+            member = await find_member_by_nickname(nickname)
+            # Discord-упоминание строится только по Discord Member.id.
+            # Если участника не удалось сопоставить с ником, не подставляем
+            # Firebase UID: это другой идентификатор, а не Discord user ID.
+            mention = member.mention if member else f"**{nickname}**"
+            return f"{mention} ({role_label})"
+
+        commander_value = await format_expected_commander(
+            expected_pair[0] if expected_pair else None, first_role_label
+        )
+        deputy_value = await format_expected_commander(
+            expected_pair[1] if len(expected_pair) > 1 else None, second_role_label
+        )
         embed.add_field(
-            name=es("🪖 Ожидаемые командиры отделения"),
-            value=f"Командир: **{commander_value}**\nЗаместитель: **{deputy_value}**",
+            name=es("🪖 Ожидаемый командир отделения"),
+            value=f"{commander_value}\n{deputy_value}",
             inline=False
         )
 
