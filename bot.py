@@ -1142,14 +1142,14 @@ EVENT_IMAGES = {
     # Новые независимые картинки. Файлы можно добавить в папку images позже;
     # отсутствие файла не мешает создать/показать мероприятие без изображения.
     'tt_rot': {'file': 'tt-rotational-rounded.png', 'title': 'Ротационные матчи Triad Tactics'},
-    'tt_nonrot': {'file': 'tt-nonrotational-rounded.png', 'title': 'Неротационные игры Triad Tactics'},
+    'tt_nonrot': {'file': 'tt-nonrotational-rounded.png', 'title': 'Неротационные матчи Triad Tactics'},
     'echo_rot': {'file': 'echo-rotational-rounded.png', 'title': 'Ротационные матчи ECHO'},
-    'echo_nonrot': {'file': 'echo-nonrotational-rounded.png', 'title': 'Неротационные игры ECHO'},
+    'echo_nonrot': {'file': 'echo-nonrotational-rounded.png', 'title': 'Неротационные матчи ECHO'},
     'asvdv_rot': {'file': 'asvdv-rotational-rounded.png', 'title': 'Ротационные матчи AS VDV'},
-    'asvdv_nonrot': {'file': 'asvdv-nonrotational-rounded.png', 'title': 'Неротационные игры AS VDV'},
-    'ts_nonrot': {'file': 'ts-nonrotational-rounded.png', 'title': 'Tactical Shift (неротационные)'},
-    'ultrvxahs_rot': {'file': 'ultrvxahs-rotational-rounded.png', 'title': 'Ротационные игры Ultrv x AHS'},
-    'auroranova_rot': {'file': 'auroranova-rotational-rounded.png', 'title': 'Ротационные игры Aurora Nova'},
+    'asvdv_nonrot': {'file': 'asvdv-nonrotational-rounded.png', 'title': 'Неротационные матчи AS VDV'},
+    'ts_nonrot': {'file': 'ts-nonrotational-rounded.png', 'title': 'Неротационная тренировка Tactical Shift'},
+    'ultrvxahs_rot': {'file': 'ultrvxahs-rotational-rounded.png', 'title': 'Ротационные матчи ULTRV×AHS'},
+    'auroranova_rot': {'file': 'auroranova-rotational-rounded.png', 'title': 'Ротационные матчи Aurora Nova'},
     'mezhklan': {'file': 'mezhklan-rounded.png', 'title': 'Межклановое мероприятие'},
     'vnutriklan': {'file': 'vnutriklan-rounded.png', 'title': 'Внутриклановое мероприятие'},
     'vylazka': {'file': 'vylazka-rounded.png', 'title': 'Клановая вылазка'},
@@ -1161,56 +1161,56 @@ EVENT_IMAGES = {
 # а новые типы получают свои ключи и собственную логику.
 EVENT_TYPE_CONFIG = {
     'tt_rot': {
-        'label': 'Ротационные игры — Triad Tactics', 'image_key': 'tt_rot',
+        'label': 'Ротационные матчи Triad Tactics', 'image_key': 'tt_rot',
         'family': 'tt', 'rotational': True, 'list_rule': 'tt',
         'expected_commander': True, 'attendance': True,
         'project_role_key': 'project_triad_tactics', 'player_allowed': False,
     },
     'tt_nonrot': {
-        'label': 'Неротационные игры — Triad Tactics', 'image_key': 'tt_nonrot',
+        'label': 'Неротационные матчи Triad Tactics', 'image_key': 'tt_nonrot',
         'family': 'tt', 'rotational': False, 'list_rule': None,
         'expected_commander': False, 'attendance': True,
         'project_role_key': 'project_triad_tactics', 'player_allowed': False,
     },
     'echo_rot': {
-        'label': 'Ротационные игры — ECHO', 'image_key': 'echo_rot',
+        'label': 'Ротационные матчи ECHO', 'image_key': 'echo_rot',
         'family': 'echo', 'rotational': True, 'list_rule': 'echo',
         'expected_commander': True, 'attendance': True,
         'project_role_key': 'project_echo', 'player_allowed': False,
     },
     'echo_nonrot': {
-        'label': 'Неротационные игры — ECHO', 'image_key': 'echo_nonrot',
+        'label': 'Неротационные матчи ECHO', 'image_key': 'echo_nonrot',
         'family': 'echo', 'rotational': False, 'list_rule': None,
         'expected_commander': False, 'attendance': True,
         'project_role_key': 'project_echo', 'player_allowed': False,
     },
     'asvdv_rot': {
-        'label': 'Ротационные игры — AS VDV', 'image_key': 'asvdv_rot',
+        'label': 'Ротационные матчи PSG VDV', 'image_key': 'asvdv_rot',
         'family': 'asvdv', 'rotational': True, 'list_rule': 'asvdv',
         'expected_commander': True, 'attendance': True,
         'project_role_key': 'project_as_vdv', 'player_allowed': False,
     },
     'asvdv_nonrot': {
-        'label': 'Неротационные игры — AS VDV', 'image_key': 'asvdv_nonrot',
+        'label': 'Неротационные матчи PSG VDV', 'image_key': 'asvdv_nonrot',
         'family': 'asvdv', 'rotational': False, 'list_rule': None,
         'expected_commander': False, 'attendance': True,
         'project_role_key': 'project_as_vdv', 'player_allowed': False,
     },
     'ts_nonrot': {
-        'label': 'Tactical Shift — неротационные', 'image_key': 'ts_nonrot',
+        'label': 'Неротационная тренировка Tactical Shift', 'image_key': 'ts_nonrot',
         'family': 'ts', 'rotational': False, 'list_rule': None,
         'expected_commander': False, 'attendance': True,
         'project_role_key': 'project_tactical_shift', 'player_allowed': True,
         'always_optional': True,
     },
     'ultrvxahs_rot': {
-        'label': 'Ротационные игры — Ultrv x AHS', 'image_key': 'ultrvxahs_rot',
+        'label': 'Ротационные матчи Ultrv x AHS', 'image_key': 'ultrvxahs_rot',
         'family': 'ultrvxahs', 'rotational': True, 'list_rule': 'echo',
         'expected_commander': True, 'attendance': True,
         'project_role_key': None, 'player_allowed': False,
     },
     'auroranova_rot': {
-        'label': 'Ротационные игры — Aurora Nova', 'image_key': 'auroranova_rot',
+        'label': 'Ротационные матчи Aurora Nova', 'image_key': 'auroranova_rot',
         'family': 'auroranova', 'rotational': True, 'list_rule': 'echo',
         'expected_commander': True, 'attendance': True,
         'project_role_key': None, 'player_allowed': False,
@@ -4666,7 +4666,7 @@ class EventSetupView(discord.ui.View):
                 continue
             type_options.append(discord.SelectOption(
                 label=config['label'][:100], value=key,
-                emoji='🎮' if config.get('rotational') else '🧩'
+                emoji='🕓' if config.get('rotational') else '🧩'
             ))
         self.type_select = discord.ui.Select(
             placeholder='🧩 Выберите тип мероприятия (обязательно)...',
@@ -4753,7 +4753,7 @@ class EventEditSetupView(discord.ui.View):
                 continue
             type_options.append(discord.SelectOption(
                 label=config['label'][:100], value=key,
-                emoji='🎮' if config.get('rotational') else '🧩'
+                emoji='🕓' if config.get('rotational') else '🧩'
             ))
         self.type_select = discord.ui.Select(
             placeholder='🧩 Тип мероприятия...', options=type_options,
@@ -4843,7 +4843,7 @@ class WeeklyEventSetupView(discord.ui.View):
         type_options = [
             discord.SelectOption(
                 label=config['label'][:100], value=key,
-                emoji='🎮' if config.get('rotational') else '🧩',
+                emoji='🕓' if config.get('rotational') else '🧩',
                 default=(key == self.event_type)
             )
             for key, config in EVENT_TYPE_CONFIG.items()
