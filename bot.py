@@ -696,6 +696,11 @@ OFFICE_PANEL_CHANNEL_ID = 1553932674622693528
 ANKETA_CHANNEL_ID = 1366767440939454504
 MEMBER_LEAVE_LOG_CHANNEL_ID = 734494109590487043
 
+# Новые публичные уведомления и дни рождения. Это отдельные каналы,
+# не зависящие от существующих каналов объявлений/админ-панели.
+CLAN_ENTRY_ANNOUNCEMENT_CHANNEL_ID = 1284893354978709639
+BIRTHDAY_ADMIN_CHANNEL_ID = 1470352063824265279
+
 # ============== ЕДИНЫЙ РЕЕСТР РОЛЕЙ (стандартизация) ==============
 # Роли с фиксированным ID собраны здесь в одном месте — это единственный
 # источник правды. Роли без фиксированного ID (создаются ботом динамически,
@@ -799,10 +804,11 @@ def get_role_by_name(guild, name: str):
 
 
 def get_event_project_role_key(event: dict | None):
-    """Возвращает ключ проектной роли для картинки мероприятия либо None."""
+    """Возвращает ключ проектной роли для типа мероприятия либо None."""
     if not event:
         return None
-    return PROJECT_ROLE_KEYS_BY_IMAGE.get(event.get('image_key'))
+    configured_key = get_event_type_config(event).get('project_role_key')
+    return configured_key or PROJECT_ROLE_KEYS_BY_IMAGE.get(event.get('image_key'))
 
 
 OUTINGS_EVENT_IMAGE_KEYS = {'vylazka'}
@@ -1127,15 +1133,186 @@ MAX_SELECT_OPTIONS = 25
 IMAGES_DIR = os.path.join(BASE_DIR, 'images')
 
 EVENT_IMAGES = {
-    'echo': {'file': 'echo-rounded.png', 'title': 'Матчи на ECHO'},
-    'asvdv': {'file': 'asvdv-rounded.png', 'title': 'Матчи на AS VDV'},
-    'tt': {'file': 'tt-rounded.png', 'title': 'Матчи на Triad Tactics'},
-    'ts': {'file': 'ts-rounded.png', 'title': 'Тренировка на Tactical Shift'},
+    # Старые ключи оставлены без изменений: уже опубликованные мероприятия
+    # продолжают использовать прежние вложения и не требуют миграции.
+    'echo': {'file': 'echo-rounded.png', 'title': 'Матчи на ECHO (старый формат)'},
+    'asvdv': {'file': 'asvdv-rounded.png', 'title': 'Матчи на AS VDV (старый формат)'},
+    'tt': {'file': 'tt-rounded.png', 'title': 'Матчи на Triad Tactics (старый формат)'},
+    'ts': {'file': 'ts-rounded.png', 'title': 'Тренировка на Tactical Shift (старый формат)'},
+    # Новые независимые картинки. Файлы можно добавить в папку images позже;
+    # отсутствие файла не мешает создать/показать мероприятие без изображения.
+    'tt_rot': {'file': 'tt-rotational-rounded.png', 'title': 'Ротационные матчи Triad Tactics'},
+    'tt_nonrot': {'file': 'tt-nonrotational-rounded.png', 'title': 'Неротационные игры Triad Tactics'},
+    'echo_rot': {'file': 'echo-rotational-rounded.png', 'title': 'Ротационные матчи ECHO'},
+    'echo_nonrot': {'file': 'echo-nonrotational-rounded.png', 'title': 'Неротационные игры ECHO'},
+    'asvdv_rot': {'file': 'asvdv-rotational-rounded.png', 'title': 'Ротационные матчи AS VDV'},
+    'asvdv_nonrot': {'file': 'asvdv-nonrotational-rounded.png', 'title': 'Неротационные игры AS VDV'},
+    'ts_nonrot': {'file': 'ts-nonrotational-rounded.png', 'title': 'Tactical Shift (неротационные)'},
+    'ultrvxahs_rot': {'file': 'ultrvxahs-rotational-rounded.png', 'title': 'Ротационные игры Ultrv x AHS'},
+    'auroranova_rot': {'file': 'auroranova-rotational-rounded.png', 'title': 'Ротационные игры Aurora Nova'},
     'mezhklan': {'file': 'mezhklan-rounded.png', 'title': 'Межклановое мероприятие'},
     'vnutriklan': {'file': 'vnutriklan-rounded.png', 'title': 'Внутриклановое мероприятие'},
     'vylazka': {'file': 'vylazka-rounded.png', 'title': 'Клановая вылазка'},
     'mangust': {'file': 'mangust-rounded.png', 'title': 'Операция «Мангуст»'},
 }
+
+# Тип мероприятия — отдельная сущность, не зависящая от имени файла картинки.
+# Это важно для обратной совместимости: старые записи сохраняют прежний image_key,
+# а новые типы получают свои ключи и собственную логику.
+EVENT_TYPE_CONFIG = {
+    'tt_rot': {
+        'label': 'Ротационные игры — Triad Tactics', 'image_key': 'tt_rot',
+        'family': 'tt', 'rotational': True, 'list_rule': 'tt',
+        'expected_commander': True, 'attendance': True,
+        'project_role_key': 'project_triad_tactics', 'player_allowed': False,
+    },
+    'tt_nonrot': {
+        'label': 'Неротационные игры — Triad Tactics', 'image_key': 'tt_nonrot',
+        'family': 'tt', 'rotational': False, 'list_rule': None,
+        'expected_commander': False, 'attendance': True,
+        'project_role_key': 'project_triad_tactics', 'player_allowed': False,
+    },
+    'echo_rot': {
+        'label': 'Ротационные игры — ECHO', 'image_key': 'echo_rot',
+        'family': 'echo', 'rotational': True, 'list_rule': 'echo',
+        'expected_commander': True, 'attendance': True,
+        'project_role_key': 'project_echo', 'player_allowed': False,
+    },
+    'echo_nonrot': {
+        'label': 'Неротационные игры — ECHO', 'image_key': 'echo_nonrot',
+        'family': 'echo', 'rotational': False, 'list_rule': None,
+        'expected_commander': False, 'attendance': True,
+        'project_role_key': 'project_echo', 'player_allowed': False,
+    },
+    'asvdv_rot': {
+        'label': 'Ротационные игры — AS VDV', 'image_key': 'asvdv_rot',
+        'family': 'asvdv', 'rotational': True, 'list_rule': 'asvdv',
+        'expected_commander': True, 'attendance': True,
+        'project_role_key': 'project_as_vdv', 'player_allowed': False,
+    },
+    'asvdv_nonrot': {
+        'label': 'Неротационные игры — AS VDV', 'image_key': 'asvdv_nonrot',
+        'family': 'asvdv', 'rotational': False, 'list_rule': None,
+        'expected_commander': False, 'attendance': True,
+        'project_role_key': 'project_as_vdv', 'player_allowed': False,
+    },
+    'ts_nonrot': {
+        'label': 'Tactical Shift — неротационные', 'image_key': 'ts_nonrot',
+        'family': 'ts', 'rotational': False, 'list_rule': None,
+        'expected_commander': False, 'attendance': True,
+        'project_role_key': 'project_tactical_shift', 'player_allowed': True,
+        'always_optional': True,
+    },
+    'ultrvxahs_rot': {
+        'label': 'Ротационные игры — Ultrv x AHS', 'image_key': 'ultrvxahs_rot',
+        'family': 'ultrvxahs', 'rotational': True, 'list_rule': 'echo',
+        'expected_commander': True, 'attendance': True,
+        'project_role_key': None, 'player_allowed': False,
+    },
+    'auroranova_rot': {
+        'label': 'Ротационные игры — Aurora Nova', 'image_key': 'auroranova_rot',
+        'family': 'auroranova', 'rotational': True, 'list_rule': 'echo',
+        'expected_commander': True, 'attendance': True,
+        'project_role_key': None, 'player_allowed': False,
+    },
+    'mezhklan': {
+        'label': 'Межклановое мероприятие', 'image_key': 'mezhklan',
+        'family': 'mezhklan', 'rotational': False, 'list_rule': None,
+        'expected_commander': False, 'attendance': False,
+        'project_role_key': None, 'player_allowed': True,
+    },
+    'vnutriklan': {
+        'label': 'Внутриклановое мероприятие', 'image_key': 'vnutriklan',
+        'family': 'vnutriklan', 'rotational': False, 'list_rule': None,
+        'expected_commander': False, 'attendance': False,
+        'project_role_key': None, 'player_allowed': True,
+    },
+    'vylazka': {
+        'label': 'Клановая вылазка', 'image_key': 'vylazka',
+        'family': 'vylazka', 'rotational': False, 'list_rule': None,
+        'expected_commander': False, 'attendance': True,
+        'project_role_key': None, 'player_allowed': True,
+    },
+    'mangust': {
+        'label': 'Операция «Мангуст»', 'image_key': 'mangust',
+        'family': 'mangust', 'rotational': False, 'list_rule': None,
+        'expected_commander': False, 'attendance': False,
+        'project_role_key': None, 'player_allowed': True,
+    },
+}
+
+# Старый тип general не является доступным типом мероприятия. Отдельная
+# внутренняя запись нужна только для чтения старых событий с image_key='none'.
+LEGACY_EVENT_TYPE_CONFIG = {
+    'general': {
+        'label': 'Старый формат мероприятия', 'image_key': 'none',
+        'family': 'legacy', 'rotational': False, 'list_rule': None,
+        'expected_commander': False, 'attendance': False,
+        'project_role_key': None, 'player_allowed': False,
+    },
+}
+
+# Старые event-документы не переписываем: при чтении переводим их прежний
+# image_key в новый логический тип только в памяти.
+LEGACY_EVENT_TYPE_BY_IMAGE = {
+    'none': 'general', 'echo': 'echo_rot', 'asvdv': 'asvdv_rot',
+    'tt': 'tt_rot', 'ts': 'ts_nonrot',
+    'mezhklan': 'mezhklan', 'vnutriklan': 'vnutriklan',
+    'vylazka': 'vylazka', 'mangust': 'mangust',
+}
+
+
+def get_event_type_key(event: dict | str | None) -> str:
+    if isinstance(event, str):
+        if event in EVENT_TYPE_CONFIG:
+            return event
+        return LEGACY_EVENT_TYPE_BY_IMAGE.get(event, 'general')
+    event = event or {}
+    stored_type = event.get('event_type')
+    if stored_type in EVENT_TYPE_CONFIG:
+        return stored_type
+    image_key = event.get('image_key', 'none')
+    if image_key in EVENT_TYPE_CONFIG:
+        return image_key
+    return LEGACY_EVENT_TYPE_BY_IMAGE.get(image_key, 'general')
+
+
+def get_event_type_config(event: dict | str | None) -> dict:
+    event_type = get_event_type_key(event)
+    return EVENT_TYPE_CONFIG.get(event_type) or LEGACY_EVENT_TYPE_CONFIG[event_type]
+
+
+def get_event_type_image_key(event_type: str) -> str:
+    config = EVENT_TYPE_CONFIG.get(event_type) or LEGACY_EVENT_TYPE_CONFIG.get(event_type)
+    if not config:
+        raise ValueError(f'Неизвестный тип мероприятия: {event_type}')
+    return config['image_key']
+
+
+def event_is_rotational(event: dict) -> bool:
+    return bool(get_event_type_config(event).get('rotational'))
+
+
+def event_has_expected_commander(event: dict) -> bool:
+    return bool(get_event_type_config(event).get('expected_commander'))
+
+
+def event_has_attendance(event: dict) -> bool:
+    return bool(get_event_type_config(event).get('attendance'))
+
+
+def get_event_list_rule_key(event: dict) -> str | None:
+    config = get_event_type_config(event)
+    rule_key = config.get('list_rule')
+    if rule_key:
+        return rule_key
+    # Совместимость с мероприятиями, сохранёнными до появления event_type.
+    image_key = event.get('image_key')
+    return image_key if image_key in LIST_SUBMISSION_RULES else None
+
+
+def get_event_type_label(event: dict) -> str:
+    return get_event_type_config(event)['label']
 
 # Допуск к мероприятию по роли и доступность отчёта о явке задаются
 # отдельными настройками ниже: это не меняет права создания мероприятий игроками.
@@ -1143,20 +1320,28 @@ EVENT_IMAGES = {
 # Типы мероприятий, для которых доступна кнопка «Явка».
 # Клановые вылазки тоже используют мастер явки: он нужен в том числе для
 # проверки «отметился Приду, но не пришёл».
-ATTENDANCE_ELIGIBLE_IMAGE_KEYS = {'echo', 'asvdv', 'tt', 'ts', *OUTINGS_EVENT_IMAGE_KEYS}
-# Официальные типы мероприятий, картинки которых нельзя выбирать при
-# создании пользовательских мероприятий. Вылазки сюда намеренно не входят.
-COMMAND_ONLY_EVENT_IMAGE_KEYS = {'echo', 'asvdv', 'tt', 'ts'}
-# Тип, отметки на который ВСЕГДА необязательны (принудительно, см. create_event/update_event)
-ALWAYS_OPTIONAL_MARKS_IMAGE_KEYS = {'ts'}
+ATTENDANCE_ELIGIBLE_IMAGE_KEYS = {
+    'echo', 'asvdv', 'tt', 'ts', 'tt_rot', 'tt_nonrot', 'echo_rot', 'echo_nonrot',
+    'asvdv_rot', 'asvdv_nonrot', 'ts_nonrot', 'ultrvxahs_rot', 'auroranova_rot',
+    *OUTINGS_EVENT_IMAGE_KEYS
+}
+# При создании игроками официальные проектные матчи и спецпроекты недоступны.
+COMMAND_ONLY_EVENT_IMAGE_KEYS = {
+    'echo', 'asvdv', 'tt', 'tt_rot', 'tt_nonrot', 'echo_rot', 'echo_nonrot',
+    'asvdv_rot', 'asvdv_nonrot', 'ultrvxahs_rot', 'auroranova_rot'
+}
+ALWAYS_OPTIONAL_MARKS_IMAGE_KEYS = {'ts', 'ts_nonrot'}
 # Учитывать ли отметки «Не приду» на мероприятиях с необязательными отметками.
 # False — список «Не придут» не показывается и новые отказы не сохраняются;
 # если игрок перед этим нажал «Приду», кнопка «Не приду» снимает его с этого списка.
 TRACK_DECLINED_MARKS_FOR_OPTIONAL_EVENTS = False
 # Типы, для которых показывается "Ожидаемый командир отделения" и двигается очередь на командование
-EXPECTED_COMMANDER_IMAGE_KEYS = {'echo', 'asvdv', 'tt'}
-# Эксперимент со скрытием отметок остаётся только на прежних трёх типах
-EXPERIMENT_HIDE_MARKS_IMAGE_KEYS = {'echo', 'asvdv', 'tt'}
+EXPECTED_COMMANDER_IMAGE_KEYS = {
+    'echo', 'asvdv', 'tt', 'tt_rot', 'echo_rot', 'asvdv_rot',
+    'ultrvxahs_rot', 'auroranova_rot'
+}
+# Подача списков/скрытие отметок используется только для ротационных типов.
+EXPERIMENT_HIDE_MARKS_IMAGE_KEYS = set(EXPECTED_COMMANDER_IMAGE_KEYS)
 
 # ============== ЭКСПЕРИМЕНТ: ВРЕМЕННОЕ СКРЫТИЕ СПИСКОВ ОТМЕТОК ==============
 # МОДУЛЬНОСТЬ: единственный переключатель ниже управляет ВСЕМИ мероприятиями,
@@ -1174,13 +1359,14 @@ EXPERIMENT_HIDE_MARKS_ENABLED = True
 EXPERIMENT_HIDE_MARKS_CUTOFF = MSK.localize(datetime(2026, 9, 29, 0, 0, 0))
 
 
-def _compute_marks_hidden_eligibility(image_key: str, start_time: datetime) -> bool:
-    """Мероприятие 'подпадает' под эксперимент, если картинка echo/asvdv/tt
-    И дата НАЧАЛА мероприятия >= EXPERIMENT_HIDE_MARKS_CUTOFF. Вызывается
-    ТОЛЬКО в момент создания мероприятия (create_event) — уже существующие
-    (созданные до применения этого патча) мероприятия таким образом
-    гарантированно не затрагиваются задним числом, как и требовалось."""
-    return image_key in EXPERIMENT_HIDE_MARKS_IMAGE_KEYS and start_time >= EXPERIMENT_HIDE_MARKS_CUTOFF
+def _compute_marks_hidden_eligibility(image_key: str, start_time: datetime, event_type: str = None) -> bool:
+    """Для новых событий эксперимент применяется ко всем ротационным типам;
+    для старых документов прежнее поведение сохраняется по image_key."""
+    rotational = (
+        bool(EVENT_TYPE_CONFIG.get(event_type, {}).get('rotational'))
+        if event_type else image_key in EXPERIMENT_HIDE_MARKS_IMAGE_KEYS
+    )
+    return rotational and start_time >= EXPERIMENT_HIDE_MARKS_CUTOFF
 
 
 def is_marks_hidden_for_event(event: dict) -> bool:
@@ -1685,32 +1871,20 @@ async def get_commander_queue():
 
 
 async def compute_expected_squad_commanders() -> dict:
-    """Считает 'Ожидаемого командира отделения' СРАЗУ для ВСЕХ активных
-    мероприятий, а не для одного — это принципиально важно, так как
-    результат для более ПОЗДНЕГО (по дате) мероприятия зависит от того,
-    кто уже был 'условно назначен' на более РАННИЕ.
+    """Считает ожидаемого командира и его заместителя для всех активных
+    ротационных мероприятий. На каждую игру назначаются первые ДВА бойца
+    очереди, которые отметились «Приду» именно на эту игру и не находятся
+    в отпуске. Оба локально перемещаются в конец очереди для расчёта следующих
+    мероприятий; Firebase меняется только при подаче отчёта о явке.
 
-    Кандидат берётся СТРОГО из тех, кто отметился 'Приду' именно на этом
-    конкретном мероприятии (а не просто следующий в очереди Firebase,
-    пропускающий отказы/отпуск, как было раньше — из-за чего ВСЕ будущие
-    мероприятия ошибочно показывали одного и того же человека).
-
-    Мероприятия обрабатываются в порядке возрастания даты начала: как
-    только кандидат выбран для более раннего мероприятия, он ЛОКАЛЬНО (то
-    есть только в рамках этого расчёта, БЕЗ фактической записи в Firebase)
-    переставляется в конец очереди — и для следующего по дате мероприятия
-    учитывается уже следующий подходящий кандидат. Реальная очередь в
-    Firebase меняется, как и раньше, только при подаче отчёта о явке
-    (см. apply_squad_commander_queue_promotion).
-
-    Возвращает {event_id: nickname_или_None} только для мероприятий со
-    статусом 'active' — для cancelled/completed поле не показывается вообще
-    (см. build_event_embed), поэтому и не рассчитывается."""
+    Возвращает {event_id: [командир, заместитель]} (список может содержать
+    одного человека, если в очереди подходит только один кандидат).
+    Старые event-документы определяются по прежнему image_key.
+    """
     events = read_json(EVENTS_FILE, {})
     active_events = [
         (event_id, event) for event_id, event in events.items()
-        if event.get('status', 'active') == 'active'
-        and event.get('image_key') in EXPECTED_COMMANDER_IMAGE_KEYS
+        if event.get('status', 'active') == 'active' and event_has_expected_commander(event)
     ]
     active_events.sort(key=lambda item: item[1].get('start_time', 0))
 
@@ -1721,9 +1895,8 @@ async def compute_expected_squad_commanders() -> dict:
         if not uid:
             continue
         callsign = await get_uid_callsign(uid)
-        if not callsign:
-            continue
-        local_queue.append(f"{CLAN_TAG}{callsign}")
+        if callsign:
+            local_queue.append(f"{CLAN_TAG}{callsign}")
 
     vacations = read_json(VACATIONS_FILE, {})
     result = {}
@@ -1734,20 +1907,25 @@ async def compute_expected_squad_commanders() -> dict:
         event_start_dt = datetime.fromtimestamp(event['start_time'], MSK)
         vacation_set = build_vacation_set_for_date(vacations, event_start_dt)
 
-        chosen = None
-        chosen_index = None
-        for idx, nickname in enumerate(local_queue):
-            if nickname not in accepted:
+        selected = []
+        # Проходим очередь, пока не найдём двух подходящих бойцов.
+        for nickname in list(local_queue):
+            if nickname in selected or nickname not in accepted:
                 continue
             if nickname.strip().lower() in vacation_set:
                 continue
-            chosen = nickname
-            chosen_index = idx
-            break
+            selected.append(nickname)
+            if len(selected) == 2:
+                break
 
-        result[event_id] = chosen
-        if chosen_index is not None:
-            local_queue.append(local_queue.pop(chosen_index))
+        result[event_id] = selected
+        # Перемещаем обоих выбранных в конец в порядке назначения:
+        # командир, затем заместитель.
+        for nickname in selected:
+            try:
+                local_queue.append(local_queue.pop(local_queue.index(nickname)))
+            except ValueError:
+                continue
 
     return result
 
@@ -4370,9 +4548,12 @@ class ExtractMessageModal(discord.ui.Modal, title=es("🔍 Извлечь код
 
 
 class EventCreateModal(discord.ui.Modal):
-    def __init__(self, image_key='none', num_games=0, mandatory=True, created_by_discord_id=None):
+    def __init__(self, event_type=None, image_key=None, num_games=0, mandatory=True, created_by_discord_id=None):
         super().__init__(title=es("📅 Создание мероприятия"))
-        self.image_key = image_key
+        if event_type not in EVENT_TYPE_CONFIG:
+            raise ValueError('Для создания мероприятия необходимо выбрать тип с изображением.')
+        self.event_type = event_type
+        self.image_key = get_event_type_image_key(self.event_type)
         self.num_games = num_games
         self.mandatory = mandatory
         self.created_by_discord_id = created_by_discord_id
@@ -4402,7 +4583,8 @@ class EventCreateModal(discord.ui.Modal):
                 await interaction.followup.send(es("❌ ") + error, ephemeral=True)
                 return
             await create_event(self.event_title.value, self.event_description.value, start, end,
-                                image_key=self.image_key, num_games=self.num_games, mandatory=self.mandatory,
+                                image_key=self.image_key, event_type=self.event_type,
+                                num_games=self.num_games, mandatory=self.mandatory,
                                 created_by_discord_id=self.created_by_discord_id)
             await interaction.followup.send(es("✅ Мероприятие создано!"), ephemeral=True)
         except Exception as e:
@@ -4410,10 +4592,11 @@ class EventCreateModal(discord.ui.Modal):
 
 class EventEditModal(discord.ui.Modal):
     def __init__(self, event_id, current_title, current_description, current_date, current_start_time, current_end_time,
-                 image_key='none', num_games=0, mandatory=True):
+                 image_key='none', event_type=None, num_games=0, mandatory=True):
         super().__init__(title=es("✏️ Редактирование мероприятия"))
         self.event_id = event_id
         self.image_key = image_key
+        self.event_type = event_type
         self.num_games = num_games
         self.mandatory = mandatory
         self.event_title = discord.ui.TextInput(label="Название мероприятия", default=current_title, required=True, max_length=100)
@@ -4448,38 +4631,41 @@ class EventEditModal(discord.ui.Modal):
                 await interaction.followup.send(es("❌ ") + error, ephemeral=True)
                 return
             await update_event(self.event_id, self.event_title.value, self.event_description.value, start, end,
-                                image_key=self.image_key, num_games=self.num_games, mandatory=self.mandatory)
+                                image_key=self.image_key, event_type=self.event_type,
+                                num_games=self.num_games, mandatory=self.mandatory)
             await interaction.followup.send(es("✅ Мероприятие обновлено!"), ephemeral=True)
         except Exception as e:
             await interaction.followup.send(f"❌ Ошибка: {e}", ephemeral=True)
 
 class EventSetupView(discord.ui.View):
-    """Шаг настройки перед созданием мероприятия: картинка, количество игр,
-    обязательность отметок — вынесены сюда из модалки (Select вместо текстовых
-    полей), чтобы освободить место для разделения даты/времени на 3 поля,
-    не превышая лимит Discord в 5 текстовых полей на одну модалку.
-
-    player_mode=True — используется для мероприятий, создаваемых игроками
-    (состав "Личный состав"+) через раздел "🔵канцелярия-arma": скрывает выбор
-    количества игр (всегда 0) и обязательности отметок (всегда необязательны),
-    а также исключает из выбора картинки echo/asvdv/tt (зарезервированы за
-    официальными клановыми матчами, создаваемыми только командованием)."""
+    """Шаг настройки мероприятия. Сначала обязательно выбирается тип,
+    затем при необходимости — число матчей и обязательность отметок.
+    Для player_mode остаются прежние ограничения канцелярии: официальные
+    проектные/ротационные типы недоступны, отметки необязательны.
+    """
     def __init__(self, player_mode: bool = False, created_by_discord_id: int = None):
         super().__init__(timeout=180)
         self.player_mode = player_mode
         self.created_by_discord_id = created_by_discord_id
+        self.event_type = None
         self.image_key = 'none'
         self.num_games = 0
         self.mandatory = not player_mode
 
-        image_options = [discord.SelectOption(label="Без картинки", value="none", emoji="🚫", default=True)]
-        for key, data in EVENT_IMAGES.items():
-            if player_mode and key in COMMAND_ONLY_EVENT_IMAGE_KEYS:
+        type_options = []
+        for key, config in EVENT_TYPE_CONFIG.items():
+            if player_mode and not config.get('player_allowed', False):
                 continue
-            image_options.append(discord.SelectOption(label=data['title'], value=key, emoji="🖼️"))
-        self.image_select = discord.ui.Select(placeholder="🖼️ Картинка (необязательно)...", options=image_options, row=0)
-        self.image_select.callback = self._image_cb
-        self.add_item(self.image_select)
+            type_options.append(discord.SelectOption(
+                label=config['label'][:100], value=key,
+                emoji='🎮' if config.get('rotational') else '🧩'
+            ))
+        self.type_select = discord.ui.Select(
+            placeholder='🧩 Выберите тип мероприятия (обязательно)...',
+            options=type_options, min_values=1, max_values=1, row=0
+        )
+        self.type_select.callback = self._type_cb
+        self.add_item(self.type_select)
 
         if not player_mode:
             games_options = [discord.SelectOption(label=f"{n} {pluralize_games(n)}", value=str(n), default=(n == 0)) for n in range(MAX_GAMES + 1)]
@@ -4499,8 +4685,11 @@ class EventSetupView(discord.ui.View):
         next_btn.callback = self._next_cb
         self.add_item(next_btn)
 
-    async def _image_cb(self, interaction):
-        self.image_key = self.image_select.values[0]
+    async def _type_cb(self, interaction):
+        self.event_type = self.type_select.values[0]
+        self.image_key = get_event_type_image_key(self.event_type)
+        if EVENT_TYPE_CONFIG[self.event_type].get('always_optional'):
+            self.mandatory = False
         await interaction.response.defer()
 
     async def _games_cb(self, interaction):
@@ -4508,46 +4697,62 @@ class EventSetupView(discord.ui.View):
         await interaction.response.defer()
 
     async def _mandatory_cb(self, interaction):
-        self.mandatory = (self.mandatory_select.values[0] == "yes")
+        self.mandatory = (self.mandatory_select.values[0] == 'yes')
         await interaction.response.defer()
 
     async def _next_cb(self, interaction):
+        if not self.event_type:
+            await interaction.response.send_message(
+                es('⛔ Сначала выберите тип мероприятия.'), ephemeral=True
+            )
+            return
         self.stop()
         await interaction.response.send_modal(EventCreateModal(
-            image_key=self.image_key, num_games=self.num_games, mandatory=self.mandatory,
+            event_type=self.event_type, image_key=self.image_key,
+            num_games=self.num_games, mandatory=self.mandatory,
             created_by_discord_id=self.created_by_discord_id
         ))
 
 
 class EventEditSetupView(discord.ui.View):
-    """Аналог EventSetupView, но для редактирования — с предзаполнением
-    текущих значений картинки/количества игр/обязательности.
-
-    Флаг is_player_event определяется по самому мероприятию
-    (created_by_discord_id is not None) — а не передаётся отдельно через
-    цепочку вызовов кнопок, чтобы не приходилось прокидывать player_mode
-    через on_edit_button/каждый обработчик. Для таких мероприятий скрыты
-    выборы количества игр/обязательности (навсегда 0/False, как и при
-    создании) и из выбора картинки исключены echo/asvdv/tt."""
+    """Редактирование типа мероприятия. Старые мероприятия получают пункт
+    «Оставить текущий тип», поэтому их image_key и вложения не меняются,
+    пока администратор явно не выберет новый тип из справочника.
+    """
     def __init__(self, event_id):
         super().__init__(timeout=180)
         self.event_id = event_id
         events = load_json(EVENTS_FILE, {})
         event = events.get(event_id, {})
         self.is_player_event = event.get('created_by_discord_id') is not None
-        self.image_key = "__keep__"
+        self.event_type = '__keep__'
+        self.image_key = event.get('image_key', 'none')
+        self.original_image_key = self.image_key
         self.num_games = event.get('num_games', 0)
         self.mandatory = event.get('mandatory', True)
 
-        image_options = [discord.SelectOption(label="⏮️ Оставить текущую", value="__keep__", emoji="✅", default=True)]
-        image_options.append(discord.SelectOption(label="Без картинки", value="none", emoji="🚫"))
-        for key, data in EVENT_IMAGES.items():
-            if self.is_player_event and key in COMMAND_ONLY_EVENT_IMAGE_KEYS:
+        current_type_key = get_event_type_key(event)
+        current_label = (
+            'текущий старый формат' if current_type_key == 'general'
+            else get_event_type_label(event)
+        )
+        type_options = [discord.SelectOption(
+            label=f'Оставить текущий тип: {current_label}'[:100],
+            value='__keep__', emoji='⏮️', default=True
+        )]
+        for key, config in EVENT_TYPE_CONFIG.items():
+            if self.is_player_event and not config.get('player_allowed', False):
                 continue
-            image_options.append(discord.SelectOption(label=data['title'], value=key, emoji="🖼️"))
-        self.image_select = discord.ui.Select(placeholder="🖼️ Картинка (по умолчанию — текущая)...", options=image_options, row=0)
-        self.image_select.callback = self._image_cb
-        self.add_item(self.image_select)
+            type_options.append(discord.SelectOption(
+                label=config['label'][:100], value=key,
+                emoji='🎮' if config.get('rotational') else '🧩'
+            ))
+        self.type_select = discord.ui.Select(
+            placeholder='🧩 Тип мероприятия...', options=type_options,
+            min_values=1, max_values=1, row=0
+        )
+        self.type_select.callback = self._type_cb
+        self.add_item(self.type_select)
 
         if not self.is_player_event:
             games_options = [discord.SelectOption(label=f"{n} {pluralize_games(n)}", value=str(n), default=(n == self.num_games)) for n in range(MAX_GAMES + 1)]
@@ -4567,8 +4772,15 @@ class EventEditSetupView(discord.ui.View):
         next_btn.callback = self._next_cb
         self.add_item(next_btn)
 
-    async def _image_cb(self, interaction):
-        self.image_key = self.image_select.values[0]
+    async def _type_cb(self, interaction):
+        selected = self.type_select.values[0]
+        self.event_type = selected
+        if selected == '__keep__':
+            self.image_key = self.original_image_key
+        else:
+            self.image_key = get_event_type_image_key(selected)
+            if EVENT_TYPE_CONFIG[selected].get('always_optional'):
+                self.mandatory = False
         await interaction.response.defer()
 
     async def _games_cb(self, interaction):
@@ -4576,25 +4788,41 @@ class EventEditSetupView(discord.ui.View):
         await interaction.response.defer()
 
     async def _mandatory_cb(self, interaction):
-        self.mandatory = (self.mandatory_select.values[0] == "yes")
+        self.mandatory = (self.mandatory_select.values[0] == 'yes')
         await interaction.response.defer()
 
     async def _next_cb(self, interaction):
         self.stop()
-        await open_edit_modal(interaction, self.event_id, image_key=self.image_key, num_games=self.num_games, mandatory=self.mandatory)
+        await open_edit_modal(
+            interaction, self.event_id, image_key=self.image_key,
+            event_type=self.event_type, num_games=self.num_games,
+            mandatory=self.mandatory
+        )
 
 
 class WeeklyEventSetupView(discord.ui.View):
-    """Шаг 1: день недели, картинка, количество игр, обязательность.
-    Шаг 2 — модалка только с текстовыми полями (название/описание/время)."""
+    """Настройка еженедельного шаблона: день, обязательный тип, число матчей и отметки."""
     def __init__(self, weekly_id=None, defaults=None):
         super().__init__(timeout=180)
         self.weekly_id = weekly_id
         self.defaults = defaults or {}
         self.day_of_week = self.defaults.get('day_of_week', 'sat')
-        self.image_key = self.defaults.get('image_key', 'none')
+        has_saved_type = bool(self.defaults.get('event_type') or self.defaults.get('image_key'))
+        if has_saved_type:
+            self.event_type = self.defaults.get('event_type') or get_event_type_key(self.defaults.get('image_key', 'none'))
+            if self.event_type not in EVENT_TYPE_CONFIG:
+                self.event_type = 'general'
+        else:
+            self.event_type = None
+        self.image_key = (
+            self.defaults.get('image_key')
+            if self.defaults.get('image_key')
+            else get_event_type_image_key(self.event_type) if self.event_type else 'none'
+        )
         self.num_games = self.defaults.get('num_games', 0)
         self.mandatory = self.defaults.get('mandatory', True)
+        if self.event_type and get_event_type_config(self.event_type).get('always_optional'):
+            self.mandatory = False
 
         day_options = [
             discord.SelectOption(label=name, value=key, default=(key == self.day_of_week))
@@ -4604,12 +4832,20 @@ class WeeklyEventSetupView(discord.ui.View):
         self.day_select.callback = self._day_callback
         self.add_item(self.day_select)
 
-        image_options = [discord.SelectOption(label="Без картинки", value="none", emoji="🚫", default=(self.image_key == 'none'))]
-        for key, data in EVENT_IMAGES.items():
-            image_options.append(discord.SelectOption(label=data['title'], value=key, emoji="🖼️", default=(key == self.image_key)))
-        self.image_select = discord.ui.Select(placeholder="🖼️ Картинка...", options=image_options, row=1)
-        self.image_select.callback = self._image_callback
-        self.add_item(self.image_select)
+        type_options = [
+            discord.SelectOption(
+                label=config['label'][:100], value=key,
+                emoji='🎮' if config.get('rotational') else '🧩',
+                default=(key == self.event_type)
+            )
+            for key, config in EVENT_TYPE_CONFIG.items()
+        ]
+        self.type_select = discord.ui.Select(
+            placeholder="🧩 Тип мероприятия (обязательно)...", options=type_options,
+            min_values=1, max_values=1, row=1
+        )
+        self.type_select.callback = self._type_callback
+        self.add_item(self.type_select)
 
         games_options = [discord.SelectOption(label=f"{n} {pluralize_games(n)}", value=str(n), default=(n == self.num_games)) for n in range(MAX_GAMES + 1)]
         self.games_select = discord.ui.Select(placeholder="🎮 Количество игр...", options=games_options, row=2)
@@ -4632,8 +4868,11 @@ class WeeklyEventSetupView(discord.ui.View):
         self.day_of_week = self.day_select.values[0]
         await interaction.response.defer()
 
-    async def _image_callback(self, interaction):
-        self.image_key = self.image_select.values[0]
+    async def _type_callback(self, interaction):
+        self.event_type = self.type_select.values[0]
+        self.image_key = get_event_type_image_key(self.event_type)
+        if EVENT_TYPE_CONFIG[self.event_type].get('always_optional'):
+            self.mandatory = False
         await interaction.response.defer()
 
     async def _games_callback(self, interaction):
@@ -4645,20 +4884,27 @@ class WeeklyEventSetupView(discord.ui.View):
         await interaction.response.defer()
 
     async def _next_callback(self, interaction):
+        if self.event_type not in EVENT_TYPE_CONFIG:
+            await interaction.response.send_message(
+                es('⛔ Выберите тип мероприятия с изображением.'), ephemeral=True
+            )
+            return
         self.stop()
         await interaction.response.send_modal(
             WeeklyEventModal(weekly_id=self.weekly_id, day_of_week=self.day_of_week,
-                              image_key=self.image_key, num_games=self.num_games,
-                              mandatory=self.mandatory, defaults=self.defaults)
+                             image_key=self.image_key, event_type=self.event_type,
+                             num_games=self.num_games, mandatory=self.mandatory,
+                             defaults=self.defaults)
         )
 
 
 class WeeklyEventModal(discord.ui.Modal):
-    def __init__(self, weekly_id=None, day_of_week='sat', image_key='none', num_games=0, mandatory=True, defaults=None):
+    def __init__(self, weekly_id=None, day_of_week='sat', image_key='none', event_type=None, num_games=0, mandatory=True, defaults=None):
         super().__init__(title=es("🔁 Еженедельное мероприятие"))
         self.weekly_id = weekly_id
         self.day_of_week = day_of_week
         self.image_key = image_key
+        self.event_type = event_type
         self.num_games = num_games
         self.mandatory = mandatory
         defaults = defaults or {}
@@ -4685,6 +4931,7 @@ class WeeklyEventModal(discord.ui.Modal):
                 'start_time': f"{start_h:02d}:{start_m:02d}",
                 'end_time': f"{end_h:02d}:{end_m:02d}",
                 'image_key': self.image_key,
+                'event_type': self.event_type,
                 'num_games': self.num_games,
                 'mandatory': self.mandatory
             }
@@ -4726,6 +4973,7 @@ class WeeklyEventsManageSelectView(discord.ui.View):
             f"**{entry['name']}**\n\n{entry['description']}\n\n"
             f"День: {WEEKDAY_NAMES.get(entry['day_of_week'], entry['day_of_week'])}\n"
             f"Время: {entry['start_time']} - {entry['end_time']}\n"
+            f"Тип мероприятия: {get_event_type_label(entry)}\n"
             f"Матчей: {entry.get('num_games', 0)}\n"
             f"Обязательны ли отметки: {'Да' if entry.get('mandatory', True) else 'Нет'}"
         )
@@ -4751,7 +4999,7 @@ class WeeklyEventManageActionsView(discord.ui.View):
             await interaction.response.send_message(es("❌ Не найдено!"), ephemeral=True)
             return
         await interaction.response.send_message(
-            es("📅 Измените день/картинку (или оставьте как есть) и нажмите Далее:"),
+            es("📅 Измените день и тип мероприятия (или оставьте как есть) и нажмите Далее:"),
             view=WeeklyEventSetupView(weekly_id=self.weekly_id, defaults=entry), ephemeral=True
         )
 
@@ -5477,26 +5725,67 @@ async def _defer_ui_interaction(interaction: discord.Interaction, operation: str
     except discord.InteractionResponded:
         # Защита от повторного подтверждения, если ответ уже отправил другой путь.
         return True
+    except Exception:
+        logging.getLogger("enemy_bot.interactions").exception(
+            "Не удалось подтвердить interaction %s для операции '%s'.",
+            interaction.id,
+            operation,
+        )
+        # При transient HTTP/network failure пробуем вернуть хотя бы явное
+        # сообщение об ошибке, а не оставлять игрока с вечным "thinking".
+        try:
+            if not interaction.response.is_done():
+                await interaction.response.send_message(
+                    es("⚠️ Discord не подтвердил нажатие. Попробуйте ещё раз."),
+                    ephemeral=True,
+                )
+        except Exception:
+            pass
+        return False
 
 
 async def on_accept_button(interaction: discord.Interaction):
     if not await _defer_ui_interaction(interaction, "event_accept"):
         return
-    event_id = get_event_id_by_message_id(interaction.message.id)
-    if not event_id:
-        await interaction.followup.send(es("❌ Мероприятие не найдено!"), ephemeral=True)
-        return
-    await handle_event_response(interaction, event_id, "accept")
+    try:
+        event_id = get_event_id_by_message_id(interaction.message.id)
+        if not event_id:
+            await interaction.followup.send(es("❌ Мероприятие не найдено!"), ephemeral=True)
+            return
+        await handle_event_response(interaction, event_id, "accept")
+    except Exception as exc:
+        logging.getLogger("enemy_bot.interactions").exception(
+            "Ошибка обработки кнопки «Приду» (interaction_id=%s)", interaction.id
+        )
+        try:
+            await interaction.followup.send(
+                es("⚠️ Не удалось сохранить отметку из-за временной ошибки. Попробуйте ещё раз."),
+                ephemeral=True
+            )
+        except Exception:
+            pass
 
 
 async def on_decline_button(interaction: discord.Interaction):
     if not await _defer_ui_interaction(interaction, "event_decline"):
         return
-    event_id = get_event_id_by_message_id(interaction.message.id)
-    if not event_id:
-        await interaction.followup.send(es("❌ Мероприятие не найдено!"), ephemeral=True)
-        return
-    await handle_event_response(interaction, event_id, "decline")
+    try:
+        event_id = get_event_id_by_message_id(interaction.message.id)
+        if not event_id:
+            await interaction.followup.send(es("❌ Мероприятие не найдено!"), ephemeral=True)
+            return
+        await handle_event_response(interaction, event_id, "decline")
+    except Exception as exc:
+        logging.getLogger("enemy_bot.interactions").exception(
+            "Ошибка обработки кнопки «Не приду» (interaction_id=%s)", interaction.id
+        )
+        try:
+            await interaction.followup.send(
+                es("⚠️ Не удалось сохранить отметку из-за временной ошибки. Попробуйте ещё раз."),
+                ephemeral=True
+            )
+        except Exception:
+            pass
 
 
 async def on_edit_button(interaction: discord.Interaction):
@@ -5581,10 +5870,11 @@ def build_personal_mark_status_text(event: dict, nickname: str) -> str:
         member = member_index.get_exact(nickname) or member_index.get_fuzzy(nickname)
         if not member_has_event_required_role(member, event):
             return get_event_role_requirement_message(event)
-    if nickname in (event.get('accepted') or {}):
-        return es("✅ Вы отметились: **Приду**")
-    if (event.get('mandatory', True) or TRACK_DECLINED_MARKS_FOR_OPTIONAL_EVENTS) and nickname in (event.get('declined') or {}):
-        return es("❌ Вы отметились: **Не приду**")
+    mark_state = (event.get('mark_states') or {}).get(nickname)
+    if mark_state == 'accept' or (mark_state is None and nickname in (event.get('accepted') or {})):
+        return es("ℹ️ Вы отметились: **Приду**")
+    if (mark_state == 'decline' or (mark_state is None and nickname in (event.get('declined') or {}))):
+        return es("ℹ️ Вы отметились: **Не приду**")
 
     # Не отмечен: если боец в отпуске на дату мероприятия, отмечаться ему не нужно
     try:
@@ -5782,6 +6072,8 @@ async def build_marks_report_embed(event_id: str):
         declined = await filter_event_eligible_nicknames(event.get('declined', {}).keys(), event)
     else:
         declined = []  # необязательные мероприятия не ведут список отказавшихся
+    accepted = sort_event_marked_nicknames(event, accepted)
+    declined = sort_event_marked_nicknames(event, declined)
     unmarked = [m for m in active_members if m not in accepted and m not in declined]
 
     embed = discord.Embed(title=es(f"📋 Отметки: {build_display_title(event)}"), color=discord.Color.blurple())
@@ -5830,7 +6122,7 @@ def build_event_view(event: dict, event_id: str = None, _force_register: bool = 
     бы отвечать вообще, до следующего вызова 'Обновление оформления
     сообщений бота')."""
     status = event.get('status', 'active')
-    show_attendance = event.get('image_key') in ATTENDANCE_ELIGIBLE_IMAGE_KEYS
+    show_attendance = event_has_attendance(event) or event.get('image_key') in ATTENDANCE_ELIGIBLE_IMAGE_KEYS
     show_marks = _force_register or is_marks_hidden_for_event(event)
     view = discord.ui.View(timeout=None)
     if status == 'active':
@@ -6389,6 +6681,13 @@ async def handle_profile_modified_watch(uid, data):
             await asyncio.sleep(_ANKETA_EDIT_MIN_INTERVAL)
 
 _LAST_KNOWN_ARMA_COMPOSITION: dict[str, str] = {}
+# При старте загружается время предыдущего запуска из ADMIN_ANCHORS_FILE.
+# Это позволяет отличить реально новые профили от полного ADDED-снимка Firestore.
+_RESERVIST_PROFILE_CREATED_AFTER_TS = 0.0
+_RESERVIST_ANNOUNCEMENT_CHANNEL_ID = 1284893354978709639
+_BIRTHDAY_ADMIN_CHANNEL_ID = 1470352063824265279
+_BIRTHDAY_CHECK_LOCK = asyncio.Lock()
+_RESERVIST_ANNOUNCEMENT_LOCK = asyncio.Lock()
 
 
 async def _handle_roster_membership_change(uid: str, composition: str):
@@ -6515,6 +6814,26 @@ async def handle_player_dm_notifications(uid: str, member, composition: str, pos
         previous_actions = entry.get('actions', {})
         prev_award_counts = entry.get('award_counts', {'game': {}, 'global': 0})
 
+        current_position_is_reservist = 'боец запаса' in (position or '').strip().casefold()
+        profile_created_at = _parse_firestore_dt(data.get('createdAt'))
+        is_new_profile_since_previous_run = bool(
+            first_seen and profile_created_at
+            and profile_created_at.timestamp() >= _RESERVIST_PROFILE_CREATED_AFTER_TS
+            and _RESERVIST_PROFILE_CREATED_AFTER_TS > 0
+        )
+        is_rank_transition = bool(
+            not first_seen and previous_position is not None
+            and not ('боец запаса' in (previous_position or '').strip().casefold())
+        )
+        if (current_position_is_reservist
+                and composition in ACTIVE_CLAN_COMPOSITIONS
+                and (is_rank_transition or is_new_profile_since_previous_run)):
+            entry['reservist_announcement_pending'] = {
+                'member_id': member.id,
+                'nickname': member.display_name,
+                'position': position,
+            }
+
         # Одноразовая выдача всех проектных ролей и роли вылазок при вступлении
         # в клан: «Отбор» -> «Личный состав». Маркер сохраняется до успешного ответа
         # Discord API, поэтому временная ошибка выдачи не теряет назначение.
@@ -6595,7 +6914,191 @@ async def handle_player_dm_notifications(uid: str, member, composition: str, pos
         entry['award_counts'] = {'game': new_game_counts, 'global': len(global_awards)}
         state[uid] = entry
         save_json(PLAYER_DM_STATE_FILE, state)
-        return previous_composition, bool(entry.get('clan_entry_roles_pending'))
+        reservist_pending = entry.get('reservist_announcement_pending')
+        onboarding_roles_pending = bool(entry.get('clan_entry_roles_pending'))
+
+    if reservist_pending:
+        await _publish_pending_reservist_announcement(uid, reservist_pending)
+    return previous_composition, onboarding_roles_pending
+
+
+async def _publish_pending_reservist_announcement(uid: str, pending: dict) -> bool:
+    """Публикует отложенное объявление и снимает маркер только после успеха."""
+    async with _RESERVIST_ANNOUNCEMENT_LOCK:
+        # Повторный Firestore callback может прийти, пока предыдущая публикация
+        # уже выполняется. Проверяем маркер под общим lock, чтобы не отправить дубль.
+        current_state = load_json(PLAYER_DM_STATE_FILE, {})
+        current_entry = current_state.get(uid) or {}
+        if current_entry.get('reservist_announcement_pending') != pending:
+            return False
+        try:
+            channel = client.get_channel(_RESERVIST_ANNOUNCEMENT_CHANNEL_ID)
+            if channel is None:
+                channel = await client.fetch_channel(_RESERVIST_ANNOUNCEMENT_CHANNEL_ID)
+            member_id = int(pending.get('member_id') or 0)
+            nickname = pending.get('nickname') or 'Новый боец'
+            if member_id:
+                text = es(f"🎉 <@{member_id}> теперь с нами! Игрок вошёл в состав клана и получил звание «Боец запаса».")
+                allowed_mentions = discord.AllowedMentions(users=True, roles=False, everyone=False)
+            else:
+                text = es(f"🎉 **{nickname}** теперь с нами! Игрок вошёл в состав клана и получил звание «Боец запаса».")
+                allowed_mentions = discord.AllowedMentions.none()
+            await channel.send(text, allowed_mentions=allowed_mentions)
+
+            async with _player_dm_state_lock:
+                state = load_json(PLAYER_DM_STATE_FILE, {})
+                entry = state.get(uid) or {}
+                current_pending = entry.get('reservist_announcement_pending')
+                if current_pending == pending:
+                    entry.pop('reservist_announcement_pending', None)
+                    entry['reservist_announcement_sent_at'] = datetime.now(MSK).isoformat()
+                    state[uid] = entry
+                    save_json(PLAYER_DM_STATE_FILE, state)
+            print(f"✅ Объявление о новом бойце запаса опубликовано: {nickname} (uid={uid})")
+            return True
+        except Exception as e:
+            # Маркер оставляем: retry-задача повторит отправку после восстановления Discord.
+            print(f"⚠️ Не удалось опубликовать объявление о бойце запаса (uid={uid}): {e}")
+            return False
+
+
+async def retry_pending_reservist_announcements():
+    """Повторяет объявления, которые не удалось отправить из-за сетевой ошибки."""
+    state = load_json(PLAYER_DM_STATE_FILE, {})
+    for uid, entry in state.items():
+        pending = (entry or {}).get('reservist_announcement_pending')
+        if pending:
+            await _publish_pending_reservist_announcement(uid, pending)
+            await asyncio.sleep(0.25)
+
+
+def _firebase_birthdays_today_sync(month: int, day: int):
+    """Читает только поля, нужные для списка дней рождения, из profiles."""
+    if not fs_db:
+        return []
+    docs = fs_db.collection('profiles').select(['callsign', 'fullName', 'birthDate', 'gameRoles']).stream()
+    birthdays = []
+    for doc in docs:
+        data = doc.to_dict() or {}
+        raw_birth_date = data.get('birthDate')
+        month_day = _birth_month_day(raw_birth_date)
+        if month_day != (month, day):
+            continue
+        game_role = (data.get('gameRoles') or {}).get(CLAN_ROSTER_GAME) or {}
+        composition = (game_role.get('composition') or '').strip()
+        if composition not in ACTIVE_CLAN_COMPOSITIONS:
+            continue
+        callsign = (data.get('callsign') or '').strip()
+        full_name = (data.get('fullName') or '').strip()
+        display = f"{CLAN_TAG}{callsign}" if callsign else (full_name or doc.id)
+        birthdays.append({'uid': doc.id, 'name': display})
+    birthdays.sort(key=lambda item: item['name'].casefold())
+    return birthdays
+
+
+def _birth_month_day(value):
+    """Извлекает месяц/день из Firestore datetime или распространённых строк дат."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.month, value.day
+    if hasattr(value, 'month') and hasattr(value, 'day'):
+        try:
+            return int(value.month), int(value.day)
+        except Exception:
+            return None
+    if isinstance(value, (int, float)):
+        try:
+            stamp = float(value)
+            if stamp > 10_000_000_000:
+                stamp /= 1000.0
+            dt = datetime.fromtimestamp(stamp, MSK)
+            return dt.month, dt.day
+        except Exception:
+            return None
+    text_value = str(value).strip()
+    if not text_value:
+        return None
+    for fmt in ('%d.%m.%Y', '%d.%m.%y', '%Y-%m-%d', '%d/%m/%Y', '%m/%d/%Y', '%Y/%m/%d'):
+        try:
+            parsed = datetime.strptime(text_value[:10], fmt)
+            return parsed.month, parsed.day
+        except ValueError:
+            continue
+    try:
+        parsed = datetime.fromisoformat(text_value.replace('Z', '+00:00'))
+        return parsed.month, parsed.day
+    except ValueError:
+        return None
+
+
+async def check_birthdays_today():
+    """Раз в день сообщает администраторам о днях рождения бойцов клана."""
+    if not USE_FIREBASE_BACKEND or not fs_db:
+        return
+    async with _BIRTHDAY_CHECK_LOCK:
+        today = datetime.now(MSK).date()
+        date_key = today.isoformat()
+        anchors = load_json(ADMIN_ANCHORS_FILE, {})
+        if anchors.get('birthdays_last_sent_date') == date_key:
+            return
+        loop = asyncio.get_running_loop()
+        try:
+            birthdays = await loop.run_in_executor(
+                EXECUTOR, _firebase_birthdays_today_sync, today.month, today.day
+            )
+        except Exception as e:
+            print(f"⚠️ Не удалось проверить дни рождения в Firebase: {e}")
+            return
+        if not birthdays:
+            print(f"ℹ️ Сегодня ({date_key}) дней рождения среди действующего состава нет.")
+            return
+
+        channel = client.get_channel(_BIRTHDAY_ADMIN_CHANNEL_ID)
+        if channel is None:
+            try:
+                channel = await client.fetch_channel(_BIRTHDAY_ADMIN_CHANNEL_ID)
+            except Exception as e:
+                print(f"⚠️ Не удалось получить канал для поздравлений с днём рождения: {e}")
+                return
+        guild = getattr(channel, 'guild', None) or member_index.guild
+        role_mentions = []
+        if guild:
+            for role_key in ('kombat_arma', 'zam_kombat_arma'):
+                mention = get_role_mention_by_id(guild, role_key)
+                if mention:
+                    role_mentions.append(mention)
+        header = ' '.join(role_mentions)
+        lines = [f"🎂 **Сегодня день рождения у бойца:**\n{item['name']}" for item in birthdays]
+        chunks = []
+        current = header
+        for line in lines:
+            candidate = (current + '\n\n' + line) if current else line
+            if len(candidate) > 1800 and current:
+                chunks.append(current)
+                current = line
+            else:
+                current = candidate
+        if current:
+            chunks.append(current)
+        try:
+            for index, chunk in enumerate(chunks):
+                await channel.send(
+                    chunk,
+                    allowed_mentions=discord.AllowedMentions(
+                        roles=True if index == 0 else False,
+                        users=False, everyone=False
+                    )
+                )
+                if index + 1 < len(chunks):
+                    await asyncio.sleep(0.5)
+            anchors['birthdays_last_sent_date'] = date_key
+            anchors['birthdays_last_sent_count'] = len(birthdays)
+            save_json(ADMIN_ANCHORS_FILE, anchors)
+            print(f"✅ Уведомления о днях рождения отправлены: {len(birthdays)}; дата={date_key}")
+        except Exception as e:
+            # Не записываем дату при частичной отправке: следующий запуск повторит попытку.
+            print(f"⚠️ Не удалось полностью отправить поздравления с днём рождения: {e}")
 
 
 async def _grant_clan_entry_optional_roles(member, uid: str) -> bool:
@@ -8069,7 +8572,8 @@ LIST_SUBMISSION_RULES = {
 
 def get_list_submission_deadline(event: dict):
     """Момент подачи списка (datetime МСК) либо None, если у типа нет правила."""
-    rule = LIST_SUBMISSION_RULES.get(event.get('image_key'))
+    rule_key = get_event_list_rule_key(event)
+    rule = LIST_SUBMISSION_RULES.get(rule_key) if rule_key else None
     if not rule or 'start_time' not in event:
         return None
     day = datetime.fromtimestamp(event['start_time'], MSK).date() + timedelta(days=rule['offset_days'])
@@ -8078,7 +8582,10 @@ def get_list_submission_deadline(event: dict):
 
 def render_list_reminder_message(mention_block: str, event: dict, stage: str) -> str:
     """stage: 'first' (за 2 дня до подачи) или 'second' (за 1 день до подачи)."""
-    rule = LIST_SUBMISSION_RULES[event['image_key']]
+    rule_key = get_event_list_rule_key(event)
+    if not rule_key or rule_key not in LIST_SUBMISSION_RULES:
+        return ""
+    rule = LIST_SUBMISSION_RULES[rule_key]
     time_str = f"{rule['hour']:02d}:{rule['minute']:02d}"
     if stage == 'first':
         body = es("📢 Бойцы! Мы **завтра** сформируем список тех, кто придёт на мероприятие, а "
@@ -8592,7 +9099,7 @@ async def finalize_attendance(interaction, wizard):
               f"(не применено: {len(missing_nicknames)} чел.) — при следующей подаче явки недостающее будет доначислено.")
 
     queue_changed = False
-    if event.get('image_key') in EXPECTED_COMMANDER_IMAGE_KEYS:
+    if event_has_expected_commander(event):
         queue_changed = await apply_squad_commander_queue_promotion(wizard, old_record=old_record)
 
     if queue_changed:
@@ -8989,7 +9496,7 @@ class OfficeMenuView(discord.ui.LayoutView):
             return
         view = EventSetupView(player_mode=True, created_by_discord_id=interaction.user.id)
         await interaction.response.send_message(
-            es("📅 Выберите картинку для мероприятия и нажмите Далее:"),
+            es("🧩 Выберите тип мероприятия (обязательно) и нажмите Далее:"),
             view=view,
             ephemeral=True,
         )
@@ -9743,22 +10250,22 @@ async def send_vacation_return_message(nickname):
 # ============== ФУНКЦИИ МЕРОПРИЯТИЙ ==============
 
 async def handle_event_response(interaction, event_id, response_type):
-    # Interaction уже подтверждён в on_accept_button/on_decline_button,
-    # до чтения локального файла и любых сетевых операций.
-    events = load_json(EVENTS_FILE, {})
-    if event_id not in events:
+    # Interaction уже подтверждён в on_accept_button/on_decline_button.
+    events = read_json(EVENTS_FILE, {})
+    event = events.get(event_id)
+    if not event:
         await interaction.followup.send(es("❌ Мероприятие не найдено!"), ephemeral=True)
         return
-    event = events[event_id]
     if event.get('status', 'active') != 'active':
         await interaction.followup.send(es("⛔ Мероприятие отменено или уже завершено. Отметки не принимаются!"), ephemeral=True)
         return
+
     nickname = interaction.user.display_name
+    event_title = clean_event_title(event.get('title', 'мероприятие'))
     if not member_has_event_required_role(interaction.user, event):
-        await interaction.followup.send(
-            get_event_role_requirement_message(event), ephemeral=True
-        )
+        await interaction.followup.send(get_event_role_requirement_message(event), ephemeral=True)
         return
+
     current_date = datetime.now(MSK)
     event_start = datetime.fromtimestamp(event['start_time'], MSK)
     event_end = datetime.fromtimestamp(event['end_time'], MSK)
@@ -9766,13 +10273,10 @@ async def handle_event_response(interaction, event_id, response_type):
         await interaction.followup.send(es("⛔ Мероприятие уже завершено. Отметки больше не принимаются!"), ephemeral=True)
         return
     if current_date >= event_start:
-        await interaction.followup.send(
-            es("⛔ Мероприятие уже началось. Изменять отметки можно только до его начала!"),
-            ephemeral=True
-        )
+        await interaction.followup.send(es("⛔ Мероприятие уже началось. Изменять отметки можно только до его начала!"), ephemeral=True)
         return
 
-    # === Запрет на участие, если бойца нет в списке клана (только в режиме Firebase) ===
+    # Список клана при необходимости обновляется вне event loop (внутри функции — executor).
     if USE_FIREBASE_BACKEND:
         clan_members = await load_clan_members_from_firebase()
         if nickname not in clan_members:
@@ -9782,127 +10286,136 @@ async def handle_event_response(interaction, event_id, response_type):
             )
             return
 
-    # ВАЖНО: отпуск проверяется на ДАТУ МЕРОПРИЯТИЯ, а не на "сейчас" — иначе
-    # боец, чей отпуск закончится ДО начала мероприятия, не мог бы отметиться
-    # заранее (хотя к моменту события он уже точно вернётся). Согласуется
-    # с build_event_embed/get_active_members, которые тоже считают отпуск
-    # относительно event_start, а не текущего момента.
     if is_on_vacation_dynamic(nickname, event_start):
         await interaction.followup.send(es(VACATION_MARK_NOTICE), ephemeral=True)
         return
 
-    # ВАЖНО: между первым load_json() выше и этим моментом были await'ы
-    # (роскейт клана, проверка отпуска) — за это время параллельный клик
-    # другого бойца или фоновая задача (check_event_reminders/completion)
-    # могли уже изменить этот же файл. Перечитываем СВЕЖИЙ снимок ПОД ЛОКОМ
-    # и вносим мутацию туда — а не в устаревший 'events'/'event' сверху,
-    # который иначе полностью затёр бы чужие изменения при save_json.
+    result_message = None
+    did_change = False
+    is_rotational = event_is_rotational(event)
+
     async with _events_write_lock:
         fresh_events = load_json(EVENTS_FILE, {})
         fresh_event = fresh_events.get(event_id)
         if fresh_event is None:
-            await interaction.followup.send(es("❌ Мероприятие не найдено!"), ephemeral=True)
-            return
-        # Повторная проверка статуса на свежих данных — мероприятие могло
-        # быть отменено/завершено ИМЕННО в это самое окно ожидания.
-        if fresh_event.get('status', 'active') != 'active':
-            await interaction.followup.send(es("⛔ Мероприятие отменено или уже завершено. Отметки не принимаются!"), ephemeral=True)
-            return
-
-        # Повторно проверяем временные границы уже под локом и по свежим данным:
-        # за время асинхронных проверок выше мероприятие могло начаться или закончиться.
-        fresh_now = datetime.now(MSK)
-        fresh_start = datetime.fromtimestamp(fresh_event['start_time'], MSK)
-        fresh_end = datetime.fromtimestamp(fresh_event['end_time'], MSK)
-        if fresh_now >= fresh_end:
-            await interaction.followup.send(
-                es("⛔ Мероприятие уже завершено. Отметки больше не принимаются!"),
-                ephemeral=True
-            )
-            return
-        if fresh_now >= fresh_start:
-            await interaction.followup.send(
-                es("⛔ Мероприятие уже началось. Изменять отметки можно только до его начала!"),
-                ephemeral=True
-            )
-            return
-
-        fresh_event.setdefault('accepted', {})
-        fresh_event.setdefault('declined', {})
-        fresh_event.setdefault('mark_times', {})
-
-        # На необязательных мероприятиях список «Не придут» по умолчанию не ведётся.
-        # Если боец ранее нажал «Приду», кнопка «Не приду» лишь снимает эту отметку.
-        optional_decline_not_tracked = (
-            response_type == "decline"
-            and not fresh_event.get('mandatory', True)
-            and not TRACK_DECLINED_MARKS_FOR_OPTIONAL_EVENTS
-        )
-        optional_decline_message = None
-        optional_decline_changed = False
-
-        if optional_decline_not_tracked:
-            had_accepted = nickname in fresh_event['accepted']
-            had_declined = nickname in fresh_event['declined']
-            if had_accepted:
-                fresh_event['accepted'].pop(nickname, None)
-                optional_decline_message = (
-                    "✅ Ваша отметка «Приду» снята. Для необязательного мероприятия "
-                    "список тех, кто не придёт, не ведётся."
-                )
-                optional_decline_changed = True
-            else:
-                optional_decline_message = (
-                    "ℹ️ Это мероприятие необязательно для отметок. "
-                    "Список тех, кто отметился, что не придёт, не ведётся."
-                )
-            if had_declined:
-                fresh_event['declined'].pop(nickname, None)
-                optional_decline_changed = True
-            if optional_decline_changed:
-                save_json(EVENTS_FILE, fresh_events)
+            result_message = es("❌ Мероприятие не найдено!")
+        elif fresh_event.get('status', 'active') != 'active':
+            result_message = es("⛔ Мероприятие отменено или уже завершено. Отметки не принимаются!")
         else:
-            mark_times = fresh_event['mark_times']
-            # Время фиксируется ТОЛЬКО при первой отметке игрока и дальше не меняется:
-            # смена решения (Приду <-> Не приду) «поздней» отметкой не считается.
-            if nickname not in mark_times:
-                had_answer_before = nickname in fresh_event['accepted'] or nickname in fresh_event['declined']
-                # 0 — отметка поставлена до появления учёта времени, поздней быть не может
-                mark_times[nickname] = 0 if had_answer_before else int(datetime.now(MSK).timestamp())
-
-            if response_type == "accept":
-                fresh_event['accepted'][nickname] = True
-                fresh_event['declined'].pop(nickname, None)
+            fresh_now = datetime.now(MSK)
+            fresh_start = datetime.fromtimestamp(fresh_event['start_time'], MSK)
+            fresh_end = datetime.fromtimestamp(fresh_event['end_time'], MSK)
+            if fresh_now >= fresh_end:
+                result_message = es("⛔ Мероприятие уже завершено. Отметки больше не принимаются!")
+            elif fresh_now >= fresh_start:
+                result_message = es("⛔ Мероприятие уже началось. Изменять отметки можно только до его начала!")
             else:
-                fresh_event['declined'][nickname] = True
-                fresh_event['accepted'].pop(nickname, None)
-            save_json(EVENTS_FILE, fresh_events)
+                fresh_event.setdefault('accepted', {})
+                fresh_event.setdefault('declined', {})
+                fresh_event.setdefault('mark_times', {})
+                fresh_event.setdefault('mark_states', {})
 
-    if optional_decline_not_tracked:
-        await interaction.followup.send(es(optional_decline_message), ephemeral=True)
-        if optional_decline_changed:
+                previous_state = fresh_event['mark_states'].get(nickname)
+                if previous_state not in ('accept', 'decline'):
+                    if nickname in fresh_event['accepted']:
+                        previous_state = 'accept'
+                    elif nickname in fresh_event['declined']:
+                        previous_state = 'decline'
+                    else:
+                        previous_state = None
+
+                new_state = 'accept' if response_type == 'accept' else 'decline'
+                same_state = previous_state == new_state
+                optional_decline_not_tracked = (
+                    new_state == 'decline'
+                    and not fresh_event.get('mandatory', True)
+                    and not TRACK_DECLINED_MARKS_FOR_OPTIONAL_EVENTS
+                )
+
+                if same_state:
+                    state_label = 'Приду' if new_state == 'accept' else 'Не приду'
+                    result_message = es(
+                        f"ℹ️ Вы уже отмечались как «{state_label}» на мероприятие «{event_title}». "
+                        "Текущая отметка не изменена."
+                    )
+                else:
+                    # Любая смена решения считается новой отметкой: обновляем
+                    # timestamp, чтобы участник переходил в конец своего списка
+                    # и заново проверялся как поздно отметившийся.
+                    now_ts = fresh_now.timestamp()
+                    fresh_event['mark_times'][nickname] = now_ts
+                    fresh_event['mark_states'][nickname] = new_state
+
+                    if new_state == 'accept':
+                        fresh_event['accepted'][nickname] = True
+                        fresh_event['declined'].pop(nickname, None)
+                        state_label = 'Приду'
+                    else:
+                        fresh_event['accepted'].pop(nickname, None)
+                        if optional_decline_not_tracked:
+                            # Состояние запоминаем для понятного ответа при повторном
+                            # нажатии, но публичный список отказавшихся для
+                            # необязательных мероприятий остаётся отключённым.
+                            fresh_event['declined'].pop(nickname, None)
+                        else:
+                            fresh_event['declined'][nickname] = True
+                        state_label = 'Не приду'
+
+                    save_json(EVENTS_FILE, fresh_events)
+                    did_change = True
+
+                    if previous_state is None:
+                        if new_state == 'accept':
+                            result_message = es(
+                                f"ℹ️ Вы записались на мероприятие «{event_title}». "
+                                "Ваша отметка сохранена."
+                            )
+                        elif optional_decline_not_tracked:
+                            result_message = es(
+                                f"ℹ️ Вы указали, что не придёте на мероприятие «{event_title}». "
+                                "Поскольку отметки необязательны, список отказавшихся не ведётся."
+                            )
+                        else:
+                            result_message = es(
+                                f"ℹ️ Вы отметились, что не придёте на мероприятие «{event_title}». "
+                                "Ваша отметка сохранена."
+                            )
+                    else:
+                        if optional_decline_not_tracked:
+                            suffix = " Список отказавшихся на необязательных мероприятиях не ведётся."
+                        else:
+                            suffix = ""
+                        result_message = es(
+                            f"ℹ️ Вы изменили своё решение по мероприятию «{event_title}»: "
+                            f"теперь ваша отметка — «{state_label}».{suffix}"
+                        )
+
+    if result_message:
+        await interaction.followup.send(result_message, ephemeral=True)
+
+    # Не гоняем пересборку всех embed'ов при повторном клике без изменения.
+    # Неротационное мероприятие не влияет на очередь ожидаемых командиров:
+    # обновляем только его пост; ротационное — все активные, т.к. пары
+    # командиров будущих игр зависят от предыдущих отметок.
+    if did_change:
+        if is_rotational:
             await refresh_all_active_event_embeds()
-        return
-
-    if response_type == "accept":
-        await interaction.followup.send(es("✅ Вы записаны на мероприятие!"), ephemeral=True)
-    else:
-        await interaction.followup.send(es("❌ Вы отказались от участия!"), ephemeral=True)
-
-    # Полный пересчёт ВСЕХ активных мероприятий, а не только текущего:
-    # изменение отметки здесь может сдвинуть 'Ожидаемого командира отделения'
-    # и на ЛЮБЫХ последующих по дате мероприятиях (см. compute_expected_squad_commanders).
-    await refresh_all_active_event_embeds()
+        else:
+            embed_refresher.schedule(event_id)
 
 
-async def open_edit_modal(interaction, event_id, image_key=None, num_games=None, mandatory=None):
+async def open_edit_modal(interaction, event_id, image_key=None, event_type=None, num_games=None, mandatory=None):
     events = load_json(EVENTS_FILE, {})
     if event_id not in events:
         await interaction.response.send_message(es("❌ Мероприятие не найдено!"), ephemeral=True)
         return
     event = events[event_id]
+    if event_type is None or event_type == '__keep__':
+        event_type = event.get('event_type')  # None для старых документов — сохраняем их без миграции
     if image_key is None or image_key == "__keep__":
         image_key = event.get('image_key', 'none')
+    elif event_type in EVENT_TYPE_CONFIG:
+        image_key = get_event_type_image_key(event_type)
     if num_games is None:
         num_games = event.get('num_games', 0)
     if mandatory is None:
@@ -9917,11 +10430,11 @@ async def open_edit_modal(interaction, event_id, image_key=None, num_games=None,
         current_date=start_dt.strftime("%d.%m.%Y"),
         current_start_time=start_dt.strftime("%H:%M"),
         current_end_time=end_dt.strftime("%H:%M"),
-        image_key=image_key, num_games=num_games, mandatory=mandatory
+        image_key=image_key, event_type=event_type, num_games=num_games, mandatory=mandatory
     ))
 
 
-async def update_event(event_id, title, description, start_time, end_time, image_key=None, num_games=None, mandatory=None):
+async def update_event(event_id, title, description, start_time, end_time, image_key=None, event_type=None, num_games=None, mandatory=None):
     async with _events_write_lock:
         events = load_json(EVENTS_FILE, {})
         if event_id not in events:
@@ -9939,13 +10452,20 @@ async def update_event(event_id, title, description, start_time, end_time, image
         if became_active_again:
             event['status'] = 'active'
             event['discipline_processed'] = False
-        if image_key is not None:
+        if event_type in EVENT_TYPE_CONFIG:
+            event['event_type'] = event_type
+            event['image_key'] = get_event_type_image_key(event_type)
+            event['marks_hidden_experiment'] = _compute_marks_hidden_eligibility(
+                event['image_key'], datetime.fromtimestamp(event['start_time'], MSK), event_type
+            )
+        elif image_key is not None:
             event['image_key'] = image_key
         if num_games is not None:
             event['num_games'] = num_games
         if mandatory is not None:
             event['mandatory'] = mandatory
-        if event.get('image_key') in ALWAYS_OPTIONAL_MARKS_IMAGE_KEYS:
+        if (event.get('image_key') in ALWAYS_OPTIONAL_MARKS_IMAGE_KEYS
+                or EVENT_TYPE_CONFIG.get(event.get('event_type'), {}).get('always_optional')):
             event['mandatory'] = False
 
         # Сбрасываем флаги напоминаний ТОЛЬКО если реально изменилось
@@ -10166,7 +10686,7 @@ def build_display_title(event: dict) -> str:
     return f"{title_prefix}{weekday_name}. {clean_event_title(event['title'])}"
 
 def event_uses_list_submission(event: dict) -> bool:
-    """Мероприятие участвует в эксперименте со скрытием списка и имеет срок подачи списка."""
+    """Мероприятие участвует в эксперименте и имеет правило подачи списка."""
     return (EXPERIMENT_HIDE_MARKS_ENABLED
             and bool(event.get('marks_hidden_experiment'))
             and get_list_submission_deadline(event) is not None)
@@ -10192,6 +10712,23 @@ def format_name_for_marks(event: dict, nickname: str) -> str:
     if is_late_mark(event, nickname):
         return f"*{discord.utils.escape_markdown(nickname)}*\\*"
     return nickname
+
+
+def sort_event_marked_nicknames(event: dict, nicknames) -> list:
+    """Сортирует отметившихся по времени ПОСЛЕДНЕЙ актуальной отметки.
+    У старых записей без timestamp значение считается нулевым — они остаются
+    в начале и не получают ложную пометку о позднем ответе."""
+    mark_times = event.get('mark_times') or {}
+    indexed = list(enumerate(nicknames))
+    def sort_key(pair):
+        original_index, nickname = pair
+        raw_time = mark_times.get(nickname, 0)
+        try:
+            timestamp = float(raw_time or 0)
+        except (TypeError, ValueError):
+            timestamp = 0.0
+        return timestamp, original_index
+    return [nickname for _, nickname in sorted(indexed, key=sort_key)]
 
 # Новые заголовки списка «Не отметились» применяются только к мероприятиям,
 # которые начинаются с этой даты включительно. У более старых остаётся «Не отметились».
@@ -10244,6 +10781,8 @@ async def build_event_embed(event_id: str) -> discord.Embed:
         declined = await filter_event_eligible_nicknames(event.get('declined', {}).keys(), event)
     else:
         declined = []  # необязательные мероприятия не ведут список отказавшихся
+    accepted = sort_event_marked_nicknames(event, accepted)
+    declined = sort_event_marked_nicknames(event, declined)
     unmarked = [m for m in active_members if m not in accepted and m not in declined]
 
     status = event.get('status', 'active')
@@ -10258,7 +10797,6 @@ async def build_event_embed(event_id: str) -> discord.Embed:
         description=event.get('description', ''),
         color=embed_color
     )
-
     # === ЧИСЛО МАТЧЕЙ ===
     num_games = event.get('num_games', 0)
     if num_games and num_games > 0:
@@ -10295,13 +10833,15 @@ async def build_event_embed(event_id: str) -> discord.Embed:
         creator_value = creator_member.mention if creator_member else f"<@{creator_id}>"
         embed.add_field(name=es("🪖 Ответственный за мероприятие"), value=creator_value, inline=False)
 
-    # === ОЖИДАЕМЫЙ КОМАНДИР ОТДЕЛЕНИЯ (только echo/asvdv/tt, только активные) ===
-    if status == 'active' and event.get('image_key') in EXPECTED_COMMANDER_IMAGE_KEYS:
+    # === ОЖИДАЕМЫЙ КОМАНДИР И ЕГО ЗАМЕСТИТЕЛЬ (только ротационные типы) ===
+    if status == 'active' and event_has_expected_commander(event):
         expected_commanders = await compute_expected_squad_commanders()
-        expected_commander = expected_commanders.get(event_id)
+        expected_pair = expected_commanders.get(event_id, [])
+        commander_value = expected_pair[0] if expected_pair else "Не определён"
+        deputy_value = expected_pair[1] if len(expected_pair) > 1 else "Не определён"
         embed.add_field(
-            name=es("🪖 Ожидаемый командир отделения"),
-            value=expected_commander if expected_commander else "Не определён",
+            name=es("🪖 Ожидаемые командиры отделения"),
+            value=f"Командир: **{commander_value}**\nЗаместитель: **{deputy_value}**",
             inline=False
         )
 
@@ -10364,8 +10904,8 @@ async def build_event_embed(event_id: str) -> discord.Embed:
         late_marks_footer = None
 
     image_key = event.get('image_key', 'none')
-    if image_key != 'none' and image_key in EVENT_IMAGES:
-        filename = EVENT_IMAGES[image_key]['file']
+    filename, image_path = get_image_info(image_key)
+    if filename and image_path:
         embed.set_image(url=f'attachment://{filename}')
 
     if late_marks_footer:
@@ -10424,17 +10964,21 @@ async def get_or_create_thread(event, event_id, title):
         return None
 
 
-async def create_event(title, description, start_time, end_time, image_key='none', num_games=0, color=15844367,
+async def create_event(title, description, start_time, end_time, image_key='none', event_type=None, num_games=0, color=15844367,
                         mandatory=True, weekly_id=None, week_key=None, created_by_discord_id=None):
     event_id = str(uuid.uuid4())
-    if image_key in ALWAYS_OPTIONAL_MARKS_IMAGE_KEYS:
-        mandatory = False  # Tactical Shift: отметки всегда необязательны, что бы ни выбрали
+    if event_type in EVENT_TYPE_CONFIG:
+        image_key = get_event_type_image_key(event_type)
+    else:
+        event_type = get_event_type_key(image_key)
+    if image_key in ALWAYS_OPTIONAL_MARKS_IMAGE_KEYS or EVENT_TYPE_CONFIG.get(event_type, {}).get('always_optional'):
+        mandatory = False  # Tactical Shift: отметки всегда необязательны
     events = load_json(EVENTS_FILE, {})
     events[event_id] = {
         'title': title, 'description': description,
         'start_time': int(start_time.timestamp()), 'end_time': int(end_time.timestamp()),
-        'accepted': {}, 'declined': {},
-        'image_key': image_key, 'num_games': num_games, 'color': color,
+        'accepted': {}, 'declined': {}, 'mark_times': {}, 'mark_states': {},
+        'image_key': image_key, 'event_type': event_type, 'num_games': num_games, 'color': color,
         'channel_id': EVENTS_CHANNEL_ID, 'message_id': None, 'thread_id': None,
         'reminder_2days_sent': False, 'reminder_1day_sent': False, 'reminder_15min_sent': False,
         'status': 'active',
@@ -10447,7 +10991,7 @@ async def create_event(title, description, start_time, end_time, image_key='none
         # игроком через "🔵канцелярия-arma" (см. user_can_manage_event).
         'created_by_discord_id': created_by_discord_id,
         # Зафиксировано НАВСЕГДА в момент создания — см. is_marks_hidden_for_event.
-        'marks_hidden_experiment': _compute_marks_hidden_eligibility(image_key, start_time),
+        'marks_hidden_experiment': _compute_marks_hidden_eligibility(image_key, start_time, event_type),
     }
     save_json(EVENTS_FILE, events)
     try:
@@ -10647,6 +11191,7 @@ async def post_weekly_events(week_key: str = None):
             await create_event(
                 clean_event_title(entry['name']), entry['description'], event_start, event_end,
                 image_key=entry.get('image_key', 'none'),
+                event_type=entry.get('event_type'),
                 num_games=entry.get('num_games', 0),
                 mandatory=entry.get('mandatory', True),
                 weekly_id=weekly_id, week_key=week_key
@@ -10712,7 +11257,8 @@ async def check_event_reminders():
             # Флаги reminder_2days_sent / reminder_1day_sent означают
             # "рассылка 1" и "рассылка 2" соответственно.
             # У остальных типов мероприятий этих напоминаний нет вообще.
-            rule = LIST_SUBMISSION_RULES.get(event.get('image_key'))
+            rule_key = get_event_list_rule_key(event)
+            rule = LIST_SUBMISSION_RULES.get(rule_key) if rule_key else None
             if rule:
                 deadline = get_list_submission_deadline(event)
                 days_to_deadline = (deadline.date() - current_time.date()).days
@@ -11932,6 +12478,16 @@ async def on_ready():
         print("ℹ️ Повторный on_ready (восстановление соединения) — тяжёлая инициализация пропущена, индекс участников пересобран.")
         return
 
+    anchors = load_json(ADMIN_ANCHORS_FILE, {})
+    previous_started_at = anchors.get('bot_last_started_at')
+    global _RESERVIST_PROFILE_CREATED_AFTER_TS
+    try:
+        _RESERVIST_PROFILE_CREATED_AFTER_TS = float(previous_started_at or time.time())
+    except (TypeError, ValueError):
+        _RESERVIST_PROFILE_CREATED_AFTER_TS = time.time()
+    anchors['bot_last_started_at'] = time.time()
+    save_json(ADMIN_ANCHORS_FILE, anchors)
+
     await load_all_firebase_data()
     _tech_warning_initialize_state()
     ensure_weekly_events_file()
@@ -12004,6 +12560,18 @@ async def on_ready():
             id='log_forward_flush', replace_existing=True,
             max_instances=2, coalesce=True, misfire_grace_time=30
         )
+    if not scheduler.get_job('reservist_announcement_retry'):
+        scheduler.add_job(
+            retry_pending_reservist_announcements, 'interval', minutes=5,
+            id='reservist_announcement_retry', replace_existing=True,
+            max_instances=1, coalesce=True, misfire_grace_time=300
+        )
+    if not scheduler.get_job('daily_birthdays'):
+        scheduler.add_job(
+            check_birthdays_today, 'cron', hour=9, minute=0,
+            id='daily_birthdays', replace_existing=True,
+            max_instances=1, coalesce=True, misfire_grace_time=3600 * 12
+        )
     if not scheduler.get_job('disciplinary_cleanup'):
         scheduler.add_job(cleanup_expired_disciplinary_actions, 'interval', hours=6, id='disciplinary_cleanup', replace_existing=True)
     if not scheduler.get_job('discipline_recovery'):
@@ -12011,6 +12579,12 @@ async def on_ready():
 
     if not scheduler.running:
         scheduler.start()
+
+    # Если бот запускался уже после 09:00 МСК, не пропускаем сегодняшние дни рождения.
+    try:
+        await check_birthdays_today()
+    except Exception as e:
+        print(f"⚠️ Ошибка стартовой проверки дней рождения: {e}")
 
     # Сразу отправляем всё, что накопилось в буфере логов за время запуска бота
     await flush_log_buffer_to_discord()
