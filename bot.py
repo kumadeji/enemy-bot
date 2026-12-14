@@ -10848,8 +10848,8 @@ async def build_event_embed(event_id: str) -> discord.Embed:
 
         # Всегда показываем две позиции с фиксированными подписями.
         # Количество матчей/отделений на подписи не влияет.
-        first_role_label = "основной КО / КО отделения #1"
-        second_role_label = "заместитель / КО отделения #2"
+        first_role_label = "основной / КО отделения #1"
+        second_role_label = "заместитель КО / КО отделения #2"
 
         async def format_expected_commander(nickname, role_label):
             if not nickname:
@@ -10868,7 +10868,7 @@ async def build_event_embed(event_id: str) -> discord.Embed:
             expected_pair[1] if len(expected_pair) > 1 else None, second_role_label
         )
         embed.add_field(
-            name=es("🪖 Ожидаемый командир отделения"),
+            name=es("🪖 Ожидаемые командиры"),
             value=f"{commander_value}\n{deputy_value}",
             inline=False
         )
